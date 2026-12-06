@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>拾务 TaskLine · 3 分钟上手指南</title>
+<style>
+  @page {
+    size: A4;
+    margin: 11mm 13mm;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    color: #0F172A;
+    font-size: 13px;
+    line-height: 1.56;
+    background: #F3F6FB;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  a {
+    color: #1D4ED8;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    font-weight: 600;
+  }
+
+  .sheet-wrap {
+    max-width: 820px;
+    margin: 20px auto;
+    padding: 0 14px 32px;
+  }
+  .page {
+    background: #FFFFFF;
+    border-radius: 16px;
+    padding: 22px 24px;
+    margin-bottom: 18px;
+    box-shadow: 0 2px 14px rgba(15, 23, 42, 0.06);
+  }
+  .page-content { flex: 1; }
+
+  @media print {
+    body {
+      background: #FFFFFF;
+      font-size: 11.8px;
+      line-height: 1.5;
+    }
+    .sheet-wrap {
+      max-width: none;
+      margin: 0;
+      padding: 0;
+    }
+    .page {
+      height: 274mm;
+      border-radius: 0;
+      padding: 0;
+      margin: 0;
+      box-shadow: none;
+      display: flex;
+      flex-direction: column;
+      page-break-after: always;
+    }
+    .page:last-child {
+      page-break-after: auto;
+    }
+  }
+
+  .hero {
+    background: linear-gradient(135deg, #1D4ED8 0%, #4338CA 100%);
+    color: #FFFFFF;
+    border-radius: 14px;
+    padding: 16px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .hero h1 { margin: 0; font-size: 21px; font-weight: 700; }
+  .hero p { margin: 4px 0 0; font-size: 12px; opacity: 0.92; }
+  .hero-badge {
+    background: rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Quick clickable action buttons */
+  .action-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 620px) {
+    .action-bar { grid-template-columns: 1fr; }
+    .qr-grid, .two-col { grid-template-columns: 1fr !important; }
+  }
+  .btn-card {
+    display: block;
+    text-decoration: none;
+    border-radius: 11px;
+    padding: 10px 12px;
+    text-align: center;
+    border: 1px solid #BFDBFE;
+    background: #EFF6FF;
+    color: #1D4ED8;
+  }
+  .btn-card.primary {
+    background: #2563EB;
+    border-color: #2563EB;
+    color: #FFFFFF;
+  }
+  .btn-card strong { display: block; font-size: 12.5px; }
+  .btn-card span { display: block; font-size: 10.5px; opacity: 0.88; margin-top: 2px; font-weight: 400; }
+
+  .flow {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    align-items: center;
+    gap: 6px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 11px;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+  }
+  .flow-item { text-align: center; }
+  .flow-title { font-weight: 700; font-size: 11.8px; color: #1E293B; }
+  .flow-sub { font-size: 10.3px; color: #64748B; margin-top: 1px; }
+  .flow-arrow { color: #2563EB; font-weight: 800; font-size: 14px; }
+
+  .qr-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 11px;
+  }
+  .qr-card {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 11px;
+    padding: 9px 11px;
+  }
+  .qr-box {
+    width: 76px;
+    height: 76px;
+    flex: 0 0 76px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    padding: 3px;
+  }
+  .qr-box svg { width: 100%; height: 100%; display: block; }
+  .qr-info h3 { margin: 0 0 2px; font-size: 12.6px; color: #0F172A; }
+  .qr-info p { margin: 0 0 4px; font-size: 10.8px; color: #475569; }
+  .qr-url {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 9px;
+    white-space: nowrap;
+  }
+
+  .sec-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0 7px;
+    font-size: 13.8px;
+    font-weight: 700;
+    color: #0F172A;
+  }
+  .sec-bar { width: 4px; height: 14px; border-radius: 99px; background: #2563EB; }
+
+  .step {
+    display: flex;
+    gap: 10px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 11px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+  }
+  .step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #2563EB;
+    color: #FFFFFF;
+    font-size: 11.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 22px;
+    margin-top: 1px;
+  }
+  .step-body { flex: 1; }
+  .step-body h4 { margin: 0 0 3px; font-size: 12.6px; color: #0F172A; }
+  .step-body ul { margin: 2px 0 0; padding-left: 16px; }
+  .step-body li { margin-bottom: 2.5px; color: #334155; }
+  .step-body p { margin: 2px 0; color: #334155; }
+
+  .pill-row { display: flex; gap: 8px; margin-top: 5px; flex-wrap: wrap; }
+  .mini-card {
+    flex: 1;
+    min-width: 200px;
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    border-radius: 9px;
+    padding: 7px 10px;
+  }
+  .mini-card strong { display: block; font-size: 11.5px; color: #1D4ED8; margin-bottom: 2px; }
+  .mini-card span { font-size: 10.8px; color: #334155; }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 9px; }
+  .box {
+    border: 1px solid #E2E8F0;
+    border-radius: 11px;
+    padding: 9px 12px;
+    background: #FFFFFF;
+  }
+  .box h4 {
+    margin: 0 0 5px;
+    font-size: 12.6px;
+    color: #0F172A;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tag { font-size: 10px; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
+  .tag-blue { background: #DBEAFE; color: #1D4ED8; }
+  .tag-green { background: #DCFCE7; color: #15803D; }
+  .tag-amber { background: #FEF3C7; color: #B45309; }
+
+  .box ol, .box ul { margin: 0; padding-left: 16px; color: #334155; }
+  .box li { margin-bottom: 3.5px; }
+
+  .callout {
+    background: #F0FDF4;
+    border: 1px solid #BBF7D0;
+    border-radius: 11px;
+    padding: 9px 12px;
+    margin-bottom: 9px;
+  }
+  .callout strong { color: #166534; font-size: 12.2px; }
+  .callout p { margin: 3px 0 0; color: #1E293B; font-size: 11.3px; }
+
+  .faq {
+    border: 1px solid #E2E8F0;
+    border-radius: 11px;
+    padding: 9px 13px;
+    background: #F8FAFC;
+  }
+  .faq-q { font-weight: 700; color: #0F172A; margin-top: 6px; font-size: 11.8px; }
+  .faq-q:first-child { margin-top: 0; }
+  .faq-a { color: #475569; margin: 2px 0 0; font-size: 11.2px; }
+
+  code {
+    background: #F1F5F9;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.6px;
+    color: #0F172A;
+  }
+
+  .footer {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid #E2E8F0;
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.2px;
+    color: #64748B;
+  }
+</style>
+</head>
+<body>
+<div class="sheet-wrap">
+
+<!-- ==================== PAGE 1 ==================== -->
+<div class="page">
+  <div class="page-content">
+    <div class="hero">
+      <div>
+        <h1>拾务 TaskLine · 3 分钟上手指南</h1>
+        <p>自动整理 QQ / 微信群作业、实验与考试通知，同步到 iPhone 桌面并支持锁屏提醒</p>
+      </div>
+      <div class="hero-badge">点击蓝色按钮 / 链接直达</div>
+    </div>
+
+    <div class="action-bar">
+      <a class="btn-card primary" href="https://wjwhhh5.github.io/taskline-qq/" target="_blank">
+        <strong>📱 打开 iPhone 网页 App</strong>
+        <span>点击直接进入 · 免 App Store</span>
+      </a>
+      <a class="btn-card" href="https://github.com/wjwhhh5/taskline-qq/releases/download/v1.0.0/TaskLineCollector-Windows-x64.zip" target="_blank">
+        <strong>💻 下载 Windows 电脑端</strong>
+        <span>免装 Python · 双击 .exe 运行</span>
+      </a>
+      <a class="btn-card" href="https://github.com/wjwhhh5/taskline-qq/releases/download/v1.0.0/TaskLineCollector-macOS-arm64.zip" target="_blank">
+        <strong>🍎 下载 Mac 电脑端</strong>
+        <span>Apple Silicon · 双击 .app 运行</span>
+      </a>
+    </div>
+
+    <div class="flow">
+      <div class="flow-item">
+        <div class="flow-title">1. 电脑端后台采集</div>
+        <div class="flow-sub">抓取 QQ &amp; 微信通知，本地过滤闲聊</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-item">
+        <div class="flow-title">2. 加密云端同步</div>
+        <div class="flow-sub">每台电脑独立密钥，数据完全隔离</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-item">
+        <div class="flow-title">3. iPhone 随时看</div>
+        <div class="flow-sub">桌面图标查看勾选 + Bark 锁屏提醒</div>
+      </div>
+    </div>
+
+    <div class="qr-grid">
+      <div class="qr-card">
+        <div class="qr-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" width="140" height="140" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#FFFFFF"/><path d="M3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM8 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM12 3h1v1h-1zM17 3h1v1h-1zM19 3h1v1h-1zM20 3h1v1h-1zM21 3h1v1h-1zM22 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM27 3h1v1h-1zM28 3h1v1h-1zM29 3h1v1h-1zM30 3h1v1h-1zM31 3h1v1h-1zM3 4h1v1h-1zM9 4h1v1h-1zM11 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM17 4h1v1h-1zM19 4h1v1h-1zM21 4h1v1h-1zM23 4h1v1h-1zM25 4h1v1h-1zM31 4h1v1h-1zM3 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM12 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM25 5h1v1h-1zM27 5h1v1h-1zM28 5h1v1h-1zM29 5h1v1h-1zM31 5h1v1h-1zM3 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM12 6h1v1h-1zM13 6h1v1h-1zM14 6h1v1h-1zM15 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM25 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM29 6h1v1h-1zM31 6h1v1h-1zM3 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM14 7h1v1h-1zM16 7h1v1h-1zM17 7h1v1h-1zM18 7h1v1h-1zM19 7h1v1h-1zM22 7h1v1h-1zM25 7h1v1h-1zM27 7h1v1h-1zM28 7h1v1h-1zM29 7h1v1h-1zM31 7h1v1h-1zM3 8h1v1h-1zM9 8h1v1h-1zM13 8h1v1h-1zM17 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM25 8h1v1h-1zM31 8h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM6 9h1v1h-1zM7 9h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM13 9h1v1h-1zM15 9h1v1h-1zM17 9h1v1h-1zM19 9h1v1h-1zM21 9h1v1h-1zM23 9h1v1h-1zM25 9h1v1h-1zM26 9h1v1h-1zM27 9h1v1h-1zM28 9h1v1h-1zM29 9h1v1h-1zM30 9h1v1h-1zM31 9h1v1h-1zM11 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM19 10h1v1h-1zM20 10h1v1h-1zM21 10h1v1h-1zM3 11h1v1h-1zM5 11h1v1h-1zM6 11h1v1h-1zM8 11h1v1h-1zM9 11h1v1h-1zM10 11h1v1h-1zM13 11h1v1h-1zM15 11h1v1h-1zM16 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM25 11h1v1h-1zM28 11h1v1h-1zM30 11h1v1h-1zM31 11h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM11 12h1v1h-1zM12 12h1v1h-1zM13 12h1v1h-1zM15 12h1v1h-1zM16 12h1v1h-1zM20 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM25 12h1v1h-1zM26 12h1v1h-1zM27 12h1v1h-1zM31 12h1v1h-1zM4 13h1v1h-1zM6 13h1v1h-1zM7 13h1v1h-1zM9 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM16 13h1v1h-1zM19 13h1v1h-1zM21 13h1v1h-1zM23 13h1v1h-1zM25 13h1v1h-1zM26 13h1v1h-1zM29 13h1v1h-1zM30 13h1v1h-1zM3 14h1v1h-1zM6 14h1v1h-1zM7 14h1v1h-1zM21 14h1v1h-1zM22 14h1v1h-1zM25 14h1v1h-1zM27 14h1v1h-1zM31 14h1v1h-1zM4 15h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM10 15h1v1h-1zM13 15h1v1h-1zM14 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM18 15h1v1h-1zM20 15h1v1h-1zM21 15h1v1h-1zM22 15h1v1h-1zM28 15h1v1h-1zM29 15h1v1h-1zM3 16h1v1h-1zM7 16h1v1h-1zM8 16h1v1h-1zM11 16h1v1h-1zM14 16h1v1h-1zM15 16h1v1h-1zM17 16h1v1h-1zM18 16h1v1h-1zM19 16h1v1h-1zM22 16h1v1h-1zM25 16h1v1h-1zM29 16h1v1h-1zM30 16h1v1h-1zM31 16h1v1h-1zM4 17h1v1h-1zM6 17h1v1h-1zM8 17h1v1h-1zM9 17h1v1h-1zM10 17h1v1h-1zM11 17h1v1h-1zM13 17h1v1h-1zM16 17h1v1h-1zM19 17h1v1h-1zM20 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM26 17h1v1h-1zM27 17h1v1h-1zM29 17h1v1h-1zM30 17h1v1h-1zM31 17h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM8 18h1v1h-1zM12 18h1v1h-1zM13 18h1v1h-1zM15 18h1v1h-1zM17 18h1v1h-1zM19 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM27 18h1v1h-1zM30 18h1v1h-1zM3 19h1v1h-1zM4 19h1v1h-1zM5 19h1v1h-1zM6 19h1v1h-1zM8 19h1v1h-1zM9 19h1v1h-1zM12 19h1v1h-1zM15 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM21 19h1v1h-1zM27 19h1v1h-1zM28 19h1v1h-1zM30 19h1v1h-1zM4 20h1v1h-1zM7 20h1v1h-1zM8 20h1v1h-1zM10 20h1v1h-1zM12 20h1v1h-1zM14 20h1v1h-1zM17 20h1v1h-1zM18 20h1v1h-1zM21 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM26 20h1v1h-1zM28 20h1v1h-1zM29 20h1v1h-1zM30 20h1v1h-1zM3 21h1v1h-1zM5 21h1v1h-1zM9 21h1v1h-1zM10 21h1v1h-1zM11 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM17 21h1v1h-1zM18 21h1v1h-1zM19 21h1v1h-1zM23 21h1v1h-1zM29 21h1v1h-1zM5 22h1v1h-1zM7 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM13 22h1v1h-1zM14 22h1v1h-1zM16 22h1v1h-1zM17 22h1v1h-1zM20 22h1v1h-1zM23 22h1v1h-1zM24 22h1v1h-1zM26 22h1v1h-1zM27 22h1v1h-1zM29 22h1v1h-1zM4 23h1v1h-1zM5 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM9 23h1v1h-1zM11 23h1v1h-1zM15 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM18 23h1v1h-1zM19 23h1v1h-1zM20 23h1v1h-1zM21 23h1v1h-1zM23 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM26 23h1v1h-1zM27 23h1v1h-1zM28 23h1v1h-1zM29 23h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM19 24h1v1h-1zM21 24h1v1h-1zM23 24h1v1h-1zM27 24h1v1h-1zM28 24h1v1h-1zM29 24h1v1h-1zM30 24h1v1h-1zM31 24h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM5 25h1v1h-1zM6 25h1v1h-1zM7 25h1v1h-1zM8 25h1v1h-1zM9 25h1v1h-1zM11 25h1v1h-1zM13 25h1v1h-1zM14 25h1v1h-1zM15 25h1v1h-1zM17 25h1v1h-1zM20 25h1v1h-1zM22 25h1v1h-1zM23 25h1v1h-1zM25 25h1v1h-1zM27 25h1v1h-1zM28 25h1v1h-1zM30 25h1v1h-1zM3 26h1v1h-1zM9 26h1v1h-1zM12 26h1v1h-1zM13 26h1v1h-1zM15 26h1v1h-1zM16 26h1v1h-1zM17 26h1v1h-1zM21 26h1v1h-1zM23 26h1v1h-1zM27 26h1v1h-1zM28 26h1v1h-1zM3 27h1v1h-1zM5 27h1v1h-1zM6 27h1v1h-1zM7 27h1v1h-1zM9 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM20 27h1v1h-1zM23 27h1v1h-1zM24 27h1v1h-1zM25 27h1v1h-1zM26 27h1v1h-1zM27 27h1v1h-1zM29 27h1v1h-1zM3 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM7 28h1v1h-1zM9 28h1v1h-1zM11 28h1v1h-1zM15 28h1v1h-1zM16 28h1v1h-1zM18 28h1v1h-1zM19 28h1v1h-1zM20 28h1v1h-1zM21 28h1v1h-1zM22 28h1v1h-1zM26 28h1v1h-1zM27 28h1v1h-1zM28 28h1v1h-1zM31 28h1v1h-1zM3 29h1v1h-1zM5 29h1v1h-1zM6 29h1v1h-1zM7 29h1v1h-1zM9 29h1v1h-1zM14 29h1v1h-1zM20 29h1v1h-1zM26 29h1v1h-1zM29 29h1v1h-1zM31 29h1v1h-1zM3 30h1v1h-1zM9 30h1v1h-1zM11 30h1v1h-1zM12 30h1v1h-1zM23 30h1v1h-1zM25 30h1v1h-1zM26 30h1v1h-1zM28 30h1v1h-1zM30 30h1v1h-1zM3 31h1v1h-1zM4 31h1v1h-1zM5 31h1v1h-1zM6 31h1v1h-1zM7 31h1v1h-1zM8 31h1v1h-1zM9 31h1v1h-1zM11 31h1v1h-1zM12 31h1v1h-1zM15 31h1v1h-1zM18 31h1v1h-1zM21 31h1v1h-1zM22 31h1v1h-1zM23 31h1v1h-1zM25 31h1v1h-1zM28 31h1v1h-1zM30 31h1v1h-1z" fill="#0F172A"/></svg></div>
+        <div class="qr-info">
+          <h3>iPhone 扫码或点击进入</h3>
+          <p>用 iPhone 相机扫码，或在手机上直接点下方链接</p>
+          <div class="qr-url"><a href="https://wjwhhh5.github.io/taskline-qq/" target="_blank">https://wjwhhh5.github.io/taskline-qq/</a></div>
+        </div>
+      </div>
+      <div class="qr-card">
+        <div class="qr-box"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 39" width="156" height="156" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#FFFFFF"/><path d="M3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM8 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM13 3h1v1h-1zM16 3h1v1h-1zM17 3h1v1h-1zM19 3h1v1h-1zM22 3h1v1h-1zM23 3h1v1h-1zM24 3h1v1h-1zM26 3h1v1h-1zM29 3h1v1h-1zM30 3h1v1h-1zM31 3h1v1h-1zM32 3h1v1h-1zM33 3h1v1h-1zM34 3h1v1h-1zM35 3h1v1h-1zM3 4h1v1h-1zM9 4h1v1h-1zM11 4h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM15 4h1v1h-1zM16 4h1v1h-1zM19 4h1v1h-1zM21 4h1v1h-1zM23 4h1v1h-1zM24 4h1v1h-1zM26 4h1v1h-1zM27 4h1v1h-1zM29 4h1v1h-1zM35 4h1v1h-1zM3 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM13 5h1v1h-1zM14 5h1v1h-1zM15 5h1v1h-1zM19 5h1v1h-1zM27 5h1v1h-1zM29 5h1v1h-1zM31 5h1v1h-1zM32 5h1v1h-1zM33 5h1v1h-1zM35 5h1v1h-1zM3 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM12 6h1v1h-1zM13 6h1v1h-1zM17 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM25 6h1v1h-1zM29 6h1v1h-1zM31 6h1v1h-1zM32 6h1v1h-1zM33 6h1v1h-1zM35 6h1v1h-1zM3 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM13 7h1v1h-1zM14 7h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM21 7h1v1h-1zM22 7h1v1h-1zM27 7h1v1h-1zM29 7h1v1h-1zM31 7h1v1h-1zM32 7h1v1h-1zM33 7h1v1h-1zM35 7h1v1h-1zM3 8h1v1h-1zM9 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM15 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM24 8h1v1h-1zM25 8h1v1h-1zM27 8h1v1h-1zM29 8h1v1h-1zM35 8h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM6 9h1v1h-1zM7 9h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM13 9h1v1h-1zM15 9h1v1h-1zM17 9h1v1h-1zM19 9h1v1h-1zM21 9h1v1h-1zM23 9h1v1h-1zM25 9h1v1h-1zM27 9h1v1h-1zM29 9h1v1h-1zM30 9h1v1h-1zM31 9h1v1h-1zM32 9h1v1h-1zM33 9h1v1h-1zM34 9h1v1h-1zM35 9h1v1h-1zM11 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM15 10h1v1h-1zM20 10h1v1h-1zM21 10h1v1h-1zM22 10h1v1h-1zM26 10h1v1h-1zM3 11h1v1h-1zM5 11h1v1h-1zM6 11h1v1h-1zM8 11h1v1h-1zM9 11h1v1h-1zM10 11h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM17 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM24 11h1v1h-1zM25 11h1v1h-1zM27 11h1v1h-1zM29 11h1v1h-1zM32 11h1v1h-1zM34 11h1v1h-1zM35 11h1v1h-1zM5 12h1v1h-1zM8 12h1v1h-1zM13 12h1v1h-1zM15 12h1v1h-1zM19 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM26 12h1v1h-1zM29 12h1v1h-1zM30 12h1v1h-1zM32 12h1v1h-1zM33 12h1v1h-1zM35 12h1v1h-1zM3 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM10 13h1v1h-1zM15 13h1v1h-1zM17 13h1v1h-1zM20 13h1v1h-1zM25 13h1v1h-1zM26 13h1v1h-1zM28 13h1v1h-1zM30 13h1v1h-1zM31 13h1v1h-1zM32 13h1v1h-1zM34 13h1v1h-1zM35 13h1v1h-1zM4 14h1v1h-1zM5 14h1v1h-1zM6 14h1v1h-1zM7 14h1v1h-1zM10 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM21 14h1v1h-1zM23 14h1v1h-1zM29 14h1v1h-1zM30 14h1v1h-1zM32 14h1v1h-1zM3 15h1v1h-1zM4 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM10 15h1v1h-1zM14 15h1v1h-1zM15 15h1v1h-1zM18 15h1v1h-1zM20 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM26 15h1v1h-1zM27 15h1v1h-1zM28 15h1v1h-1zM30 15h1v1h-1zM31 15h1v1h-1zM32 15h1v1h-1zM35 15h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM7 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM15 16h1v1h-1zM16 16h1v1h-1zM19 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM24 16h1v1h-1zM25 16h1v1h-1zM27 16h1v1h-1zM28 16h1v1h-1zM33 16h1v1h-1zM34 16h1v1h-1zM9 17h1v1h-1zM10 17h1v1h-1zM11 17h1v1h-1zM12 17h1v1h-1zM13 17h1v1h-1zM14 17h1v1h-1zM15 17h1v1h-1zM18 17h1v1h-1zM19 17h1v1h-1zM22 17h1v1h-1zM23 17h1v1h-1zM24 17h1v1h-1zM27 17h1v1h-1zM29 17h1v1h-1zM30 17h1v1h-1zM31 17h1v1h-1zM33 17h1v1h-1zM3 18h1v1h-1zM5 18h1v1h-1zM8 18h1v1h-1zM10 18h1v1h-1zM11 18h1v1h-1zM13 18h1v1h-1zM14 18h1v1h-1zM17 18h1v1h-1zM19 18h1v1h-1zM21 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM28 18h1v1h-1zM29 18h1v1h-1zM30 18h1v1h-1zM32 18h1v1h-1zM33 18h1v1h-1zM5 19h1v1h-1zM9 19h1v1h-1zM11 19h1v1h-1zM12 19h1v1h-1zM13 19h1v1h-1zM15 19h1v1h-1zM18 19h1v1h-1zM19 19h1v1h-1zM21 19h1v1h-1zM24 19h1v1h-1zM25 19h1v1h-1zM26 19h1v1h-1zM28 19h1v1h-1zM29 19h1v1h-1zM31 19h1v1h-1zM32 19h1v1h-1zM33 19h1v1h-1zM3 20h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM7 20h1v1h-1zM10 20h1v1h-1zM11 20h1v1h-1zM17 20h1v1h-1zM18 20h1v1h-1zM20 20h1v1h-1zM23 20h1v1h-1zM25 20h1v1h-1zM26 20h1v1h-1zM27 20h1v1h-1zM28 20h1v1h-1zM29 20h1v1h-1zM31 20h1v1h-1zM32 20h1v1h-1zM34 20h1v1h-1zM35 20h1v1h-1zM4 21h1v1h-1zM5 21h1v1h-1zM6 21h1v1h-1zM8 21h1v1h-1zM9 21h1v1h-1zM11 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM16 21h1v1h-1zM17 21h1v1h-1zM18 21h1v1h-1zM19 21h1v1h-1zM20 21h1v1h-1zM23 21h1v1h-1zM27 21h1v1h-1zM30 21h1v1h-1zM31 21h1v1h-1zM33 21h1v1h-1zM34 21h1v1h-1zM3 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM13 22h1v1h-1zM14 22h1v1h-1zM15 22h1v1h-1zM16 22h1v1h-1zM17 22h1v1h-1zM18 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM25 22h1v1h-1zM26 22h1v1h-1zM27 22h1v1h-1zM31 22h1v1h-1zM35 22h1v1h-1zM3 23h1v1h-1zM4 23h1v1h-1zM9 23h1v1h-1zM10 23h1v1h-1zM11 23h1v1h-1zM14 23h1v1h-1zM17 23h1v1h-1zM18 23h1v1h-1zM19 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM30 23h1v1h-1zM32 23h1v1h-1zM33 23h1v1h-1zM35 23h1v1h-1zM3 24h1v1h-1zM5 24h1v1h-1zM7 24h1v1h-1zM8 24h1v1h-1zM14 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM18 24h1v1h-1zM20 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM26 24h1v1h-1zM29 24h1v1h-1zM32 24h1v1h-1zM33 24h1v1h-1zM35 24h1v1h-1zM6 25h1v1h-1zM9 25h1v1h-1zM10 25h1v1h-1zM14 25h1v1h-1zM15 25h1v1h-1zM17 25h1v1h-1zM20 25h1v1h-1zM24 25h1v1h-1zM26 25h1v1h-1zM28 25h1v1h-1zM29 25h1v1h-1zM30 25h1v1h-1zM34 25h1v1h-1zM35 25h1v1h-1zM4 26h1v1h-1zM7 26h1v1h-1zM8 26h1v1h-1zM11 26h1v1h-1zM12 26h1v1h-1zM13 26h1v1h-1zM15 26h1v1h-1zM16 26h1v1h-1zM17 26h1v1h-1zM19 26h1v1h-1zM22 26h1v1h-1zM27 26h1v1h-1zM29 26h1v1h-1zM31 26h1v1h-1zM34 26h1v1h-1zM35 26h1v1h-1zM3 27h1v1h-1zM6 27h1v1h-1zM7 27h1v1h-1zM8 27h1v1h-1zM9 27h1v1h-1zM11 27h1v1h-1zM13 27h1v1h-1zM18 27h1v1h-1zM20 27h1v1h-1zM25 27h1v1h-1zM26 27h1v1h-1zM27 27h1v1h-1zM28 27h1v1h-1zM29 27h1v1h-1zM30 27h1v1h-1zM31 27h1v1h-1zM35 27h1v1h-1zM11 28h1v1h-1zM14 28h1v1h-1zM17 28h1v1h-1zM18 28h1v1h-1zM20 28h1v1h-1zM22 28h1v1h-1zM23 28h1v1h-1zM24 28h1v1h-1zM27 28h1v1h-1zM31 28h1v1h-1zM32 28h1v1h-1zM3 29h1v1h-1zM4 29h1v1h-1zM5 29h1v1h-1zM6 29h1v1h-1zM7 29h1v1h-1zM8 29h1v1h-1zM9 29h1v1h-1zM11 29h1v1h-1zM12 29h1v1h-1zM13 29h1v1h-1zM15 29h1v1h-1zM17 29h1v1h-1zM22 29h1v1h-1zM23 29h1v1h-1zM24 29h1v1h-1zM26 29h1v1h-1zM27 29h1v1h-1zM29 29h1v1h-1zM31 29h1v1h-1zM3 30h1v1h-1zM9 30h1v1h-1zM12 30h1v1h-1zM15 30h1v1h-1zM17 30h1v1h-1zM18 30h1v1h-1zM19 30h1v1h-1zM21 30h1v1h-1zM23 30h1v1h-1zM24 30h1v1h-1zM25 30h1v1h-1zM26 30h1v1h-1zM27 30h1v1h-1zM31 30h1v1h-1zM32 30h1v1h-1zM33 30h1v1h-1zM34 30h1v1h-1zM35 30h1v1h-1zM3 31h1v1h-1zM5 31h1v1h-1zM6 31h1v1h-1zM7 31h1v1h-1zM9 31h1v1h-1zM11 31h1v1h-1zM13 31h1v1h-1zM14 31h1v1h-1zM16 31h1v1h-1zM17 31h1v1h-1zM19 31h1v1h-1zM22 31h1v1h-1zM23 31h1v1h-1zM24 31h1v1h-1zM25 31h1v1h-1zM26 31h1v1h-1zM27 31h1v1h-1zM28 31h1v1h-1zM29 31h1v1h-1zM30 31h1v1h-1zM31 31h1v1h-1zM33 31h1v1h-1zM3 32h1v1h-1zM5 32h1v1h-1zM6 32h1v1h-1zM7 32h1v1h-1zM9 32h1v1h-1zM11 32h1v1h-1zM12 32h1v1h-1zM14 32h1v1h-1zM15 32h1v1h-1zM18 32h1v1h-1zM19 32h1v1h-1zM20 32h1v1h-1zM23 32h1v1h-1zM24 32h1v1h-1zM26 32h1v1h-1zM30 32h1v1h-1zM32 32h1v1h-1zM33 32h1v1h-1zM35 32h1v1h-1zM3 33h1v1h-1zM5 33h1v1h-1zM6 33h1v1h-1zM7 33h1v1h-1zM9 33h1v1h-1zM15 33h1v1h-1zM16 33h1v1h-1zM18 33h1v1h-1zM21 33h1v1h-1zM25 33h1v1h-1zM29 33h1v1h-1zM30 33h1v1h-1zM32 33h1v1h-1zM33 33h1v1h-1zM3 34h1v1h-1zM9 34h1v1h-1zM11 34h1v1h-1zM13 34h1v1h-1zM16 34h1v1h-1zM18 34h1v1h-1zM19 34h1v1h-1zM20 34h1v1h-1zM25 34h1v1h-1zM26 34h1v1h-1zM27 34h1v1h-1zM28 34h1v1h-1zM29 34h1v1h-1zM30 34h1v1h-1zM31 34h1v1h-1zM35 34h1v1h-1zM3 35h1v1h-1zM4 35h1v1h-1zM5 35h1v1h-1zM6 35h1v1h-1zM7 35h1v1h-1zM8 35h1v1h-1zM9 35h1v1h-1zM11 35h1v1h-1zM15 35h1v1h-1zM16 35h1v1h-1zM17 35h1v1h-1zM18 35h1v1h-1zM20 35h1v1h-1zM22 35h1v1h-1zM24 35h1v1h-1zM26 35h1v1h-1zM31 35h1v1h-1zM32 35h1v1h-1zM33 35h1v1h-1z" fill="#0F172A"/></svg></div>
+        <div class="qr-info">
+          <h3>电脑端全部版本下载页</h3>
+          <p>可在电脑浏览器直接点开下载 Win / Mac 安装包</p>
+          <div class="qr-url"><a href="https://github.com/wjwhhh5/taskline-qq/releases/tag/v1.0.0" target="_blank">github.com/wjwhhh5/taskline-qq/releases</a></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec-title"><span class="sec-bar"></span>快速开始：只需三步，1 分钟配好</div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <h4>下载并启动电脑端（Windows / Mac 免装 Python）</h4>
+        <ul>
+          <li><strong>Windows 电脑</strong>：点击下载 <a href="https://github.com/wjwhhh5/taskline-qq/releases/download/v1.0.0/TaskLineCollector-Windows-x64.zip" target="_blank">TaskLineCollector-Windows-x64.zip</a>，解压后双击 <code>TaskLineCollector.exe</code>（若系统弹出拦截提示，点「更多信息 → 仍要运行」）。</li>
+          <li><strong>Mac 电脑（M 芯片）</strong>：点击下载 <a href="https://github.com/wjwhhh5/taskline-qq/releases/download/v1.0.0/TaskLineCollector-macOS-arm64.zip" target="_blank">TaskLineCollector-macOS-arm64.zip</a>，解压后右键 <code>TaskLineCollector.app</code> 点「打开」。</li>
+          <li>启动后浏览器会自动打开 <strong>电脑设置中心</strong>（<code>http://127.0.0.1:8787/setup</code>），<strong>云端同步与个人随机密钥已默认配好，无需填写服务器地址</strong>。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <h4>10 秒配对 iPhone（扫码 或 输入 6 位配对码，二选一）</h4>
+        <div class="pill-row">
+          <div class="mini-card">
+            <strong>方式 A：直接扫码（最省事）</strong>
+            <span>用 iPhone 原生相机扫电脑页面上的二维码 → 点顶部 Safari 提示打开 → 1 秒自动配对并拉取待办。</span>
+          </div>
+          <div class="mini-card">
+            <strong>方式 B：输 6 位数字</strong>
+            <span>手机点开 <a href="https://wjwhhh5.github.io/taskline-qq/" target="_blank">拾务 iPhone 网页 App</a> → 输入电脑显示的 6 位数字 → 点「立即连接电脑」。</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <h4>添加到 iPhone 主屏幕，像原生 App 一样用</h4>
+        <ul>
+          <li>配对成功后，在 Safari 点底部 <strong>「分享 ⬆️」</strong> → 滑到底部点 <strong>「添加到主屏幕」</strong> → 点右上角「添加」。</li>
+          <li>以后从桌面全屏点开：支持按「今天 / 未来 7 天 / 紧急」查看、点任务看 QQ/微信原话、勾选完成、手动记事、一键屏蔽广告群，出门用 4G/5G 也能双向同步。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>在线教程：<a href="https://wjwhhh5.github.io/taskline-qq/guide.html" target="_blank">https://wjwhhh5.github.io/taskline-qq/guide.html</a></span>
+    <span>第 1 页 / 共 2 页</span>
+  </div>
+</div>
+
+<!-- ==================== PAGE 2 ==================== -->
+<div class="page">
+  <div class="page-content">
+    <div class="sec-title" style="margin-top:0"><span class="sec-bar"></span>一、开启电脑端微信 &amp; QQ 消息抓取</div>
+
+    <div class="two-col">
+      <div class="box">
+        <h4>Windows 电脑 <span class="tag tag-blue">推荐 · 零折腾</span></h4>
+        <ol>
+          <li>打开电脑版 <strong>微信</strong> 和 <strong>QQ</strong>，在设置里勾选「新消息通知显示消息内容」。</li>
+          <li>打开 Windows <code>设置 → 隐私和安全性 → 通知</code>，开启「允许应用访问通知」。</li>
+          <li>保持微信/QQ 登录在线，采集器会自动静默捕获桌面新通知（免解密、免装 Docker）。</li>
+          <li><em>进阶可选</em>：如需回溯历史聊天，可在设置页切换「微信解密 SQLite 库」或填本地 NapCat 地址。</li>
+        </ol>
+      </div>
+      <div class="box">
+        <h4>Mac 电脑 <span class="tag tag-green">支持微信 + QQ</span></h4>
+        <ol>
+          <li><strong>微信</strong>：支持对接本地 <code>wx-cli</code> 只读扫描，不锁微信、不怕水群刷屏漏掉班级通知。</li>
+          <li><strong>QQ</strong>：可选对接本地 NapCat（OneBot 11，默认 <code>http://127.0.0.1:3000</code>），离线时自动跳过不影响微信抓取。</li>
+          <li>在电脑设置中心顶部状态卡片可随时查看连接状态，点「立即抓取一次」可马上测试。</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="sec-title"><span class="sec-bar"></span>二、30 秒开启 iPhone 锁屏提醒（可选，强烈推荐）</div>
+    <div class="step">
+      <div class="step-num">🔔</div>
+      <div class="step-body">
+        <h4>用免费的 Bark 接收新待办 &amp; 截止前 60 分钟锁屏推送</h4>
+        <ul>
+          <li>第 1 步：点击前往 App Store 免费下载 <a href="https://apps.apple.com/cn/app/bark-customed-notifications/id1403753865" target="_blank">Bark（iOS 锁屏推送工具）</a>，打开允许通知并复制里面的 <code>device_key</code>。</li>
+          <li>第 2 步：在电脑设置中心第 4 栏粘贴到 <strong>「Bark Device Key」</strong>，先点「保存配置」，再点 <strong>「测试 iPhone 锁屏推送」</strong>。</li>
+          <li>效果：发现新作业/报名通知立刻弹锁屏（首次运行不轰炸旧消息）；截止前 <strong>60 分钟</strong> 自动发高优先级提醒。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="sec-title"><span class="sec-bar"></span>三、进阶可选：AI 智能提炼 &amp; 开机静默自启</div>
+    <div class="two-col">
+      <div class="box">
+        <h4>AI 精炼提取 <span class="tag tag-amber">不填也能用</span></h4>
+        <ul>
+          <li>默认不填任何 API Key，程序在本机用规则免费提取，零花费。</li>
+          <li>如想更精准理解复杂通知，可在设置中心第 3 栏填入自己的 DeepSeek（或兼容 OpenAI）API Key。</li>
+          <li>默认开启 <strong>隐私脱敏</strong>，发给 AI 前自动把手机号、身份证和邮箱前缀打码。</li>
+        </ul>
+      </div>
+      <div class="box">
+        <h4>开机后台静默自启</h4>
+        <ul>
+          <li><strong>Windows</strong>：在解压目录右键 <code>install_windows_startup.ps1</code> → 「使用 PowerShell 运行」，开机无黑框后台自启。</li>
+          <li><strong>macOS</strong>：打开「系统设置 → 通用 → 登录项」，把 <code>TaskLineCollector.app</code> 添加进去即可。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>🔒 隐私与数据安全说明</strong>
+      <p>① <strong>个人数据严格隔离</strong>：每台电脑首次启动自动生成 24 位随机密钥，云端按 SHA-256 哈希隔离每个人的空间，同学之间绝不会互串数据；6 位配对码 10 分钟过期且用完即焚。② <strong>原始聊天不上传</strong>：90% 以上的闲聊和广告群在电脑本地过滤，云端仅存提炼后的结构化待办。</p>
+    </div>
+
+    <div class="sec-title"><span class="sec-bar"></span>四、常见问题速查</div>
+    <div class="faq">
+      <div class="faq-q">Q1：手机上勾选完成或删掉一条误抓的通知，电脑端还会重新抓回来吗？</div>
+      <div class="faq-a">不会。手机端的所有勾选、删除和「屏蔽此群」操作都会双向同步回电脑端，电脑端会记住指纹并跳过已屏蔽的群。</div>
+
+      <div class="faq-q">Q2：换了新手机或者想在 iPad 上同时看怎么办？</div>
+      <div class="faq-a">打开电脑设置中心点「刷新配对码 / 二维码」，用新设备再扫一次即可多端同时同步同一份待办。</div>
+
+      <div class="faq-q">Q3：如果蜂窝网络下云端配对较慢或连不上怎么办？</div>
+      <div class="faq-a">电脑设置中心第 1 栏下方「展开备选链接」提供同 Wi-Fi 局域网直连二维码；也支持随时切换成自己的 Cloudflare Worker、Supabase 或坚果云 WebDAV。</div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>项目开源主页：<a href="https://github.com/wjwhhh5/taskline-qq" target="_blank">https://github.com/wjwhhh5/taskline-qq</a></span>
+    <span>第 2 页 / 共 2 页</span>
+  </div>
+</div>
+
+</div>
+</body>
+</html>
