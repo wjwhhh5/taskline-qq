@@ -128,6 +128,7 @@ def extract_tasks_with_llm(
         _chat_completions_url(base_url),
         data=body,
         headers={
+            "User-Agent": "TaskLineCollector/1.0",
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key.strip()}",
         },

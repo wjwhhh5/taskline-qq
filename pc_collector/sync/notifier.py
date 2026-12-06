@@ -65,7 +65,10 @@ class BarkNotifier:
         req = urllib.request.Request(
             endpoint,
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json; charset=utf-8"},
+            headers={
+                "User-Agent": "TaskLineCollector/1.0",
+                "Content-Type": "application/json; charset=utf-8",
+            },
             method="POST",
         )
         try:
@@ -99,7 +102,10 @@ class WebhookNotifier:
     ) -> Tuple[bool, str]:
         if not self.enabled:
             return False, "Webhook URL 未配置"
-        headers = {"Content-Type": "application/json; charset=utf-8"}
+        headers = {
+            "User-Agent": "TaskLineCollector/1.0",
+            "Content-Type": "application/json; charset=utf-8",
+        }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         payload = {

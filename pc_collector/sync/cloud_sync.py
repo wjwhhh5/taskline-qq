@@ -17,6 +17,9 @@ from datetime import datetime
 from typing import Any, Dict, List
 
 
+DEFAULT_USER_AGENT = "TaskLineCollector/1.0"
+
+
 def empty_snapshot() -> Dict[str, Any]:
     return {
         "tasks": [],
@@ -118,6 +121,7 @@ class SupabaseBackend(SyncBackend):
     ) -> Any:
         url = f"{self.project_url}/rest/v1/{path.lstrip('/')}"
         headers = {
+            "User-Agent": DEFAULT_USER_AGENT,
             "apikey": self.api_key,
             "Authorization": f"Bearer {self.api_key}",
             "Accept": "application/json",
@@ -233,7 +237,11 @@ class WebDavBackend(SyncBackend):
     def pull(self) -> Dict[str, Any]:
         req = urllib.request.Request(
             self.url,
-            headers={"Authorization": self._auth_header(), "Accept": "application/json"},
+            headers={
+                "User-Agent": DEFAULT_USER_AGENT,
+                "Authorization": self._auth_header(),
+                "Accept": "application/json",
+            },
             method="GET",
         )
         try:
@@ -259,6 +267,7 @@ class WebDavBackend(SyncBackend):
             self.url,
             data=body,
             headers={
+                "User-Agent": DEFAULT_USER_AGENT,
                 "Authorization": self._auth_header(),
                 "Content-Type": "application/json; charset=utf-8",
             },
@@ -292,7 +301,7 @@ class HttpSyncBackend(SyncBackend):
         return f"{self.url}/api/sync"
 
     def _headers(self) -> Dict[str, str]:
-        h = {"Accept": "application/json"}
+        h = {"User-Agent": DEFAULT_USER_AGENT, "Accept": "application/json"}
         if self.token:
             h["Authorization"] = f"Bearer {self.token}"
         return h
