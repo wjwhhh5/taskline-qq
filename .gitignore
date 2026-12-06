@@ -1,0 +1,38 @@
+# Local user data, API keys, and compiled releases (NEVER commit)
+data/
+dist/
+*.apk
+*.aab
+*.ipa
+*.app/
+*.env
+.env*
+*.key
+*.pem
+*.jks
+*.keystore
+
+# macOS / OS files
+.DS_Store
+Thumbs.db
+
+# Flutter / Dart build artifacts
+**/build/
+**/.dart_tool/
+**/.packages
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/pubspec.lock
+
+# Android Gradle / IDE
+**/android/.gradle/
+**/android/local.properties
+**/android/key.properties
+**/.idea/
+**/*.iml
+
+# macOS Xcode / CocoaPods
+**/macos/Pods/
+**/macos/Flutter/ephemeral/
+**/macos/.symlinks/
+**/xcuserdata/
