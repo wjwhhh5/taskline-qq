@@ -40,6 +40,134 @@ def _extract_json_object(raw: str) -> str:
     return raw
 
 
+def _materialize_ai_tasks(
+    raw_tasks: List[Any],
+    batch: List[RawMessage],
+    dismissed: Set[str],
+    ref_now: datetime,
+) -> List[TodoTask]:
+    results: List[TodoTask] = []
+    for idx_t, item in enumerate(raw_tasks):
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+
+        indices = [
+            int(i)
+            for i in (item.get("sourceIndices") or [])
+            if isinstance(i, int) and 0 <= i < len(batch)
+        ]
+        if not indices:
+            indices = [0]
+        primary = batch[indices[0]]
+        evidences = [batch[i].to_evidence_dict() for i in indices]
+
+        due_raw = item.get("dueDate")
+        due_iso: Optional[str] = None
+        if isinstance(due_raw, str) and due_raw.strip() and due_raw.strip().lower() != "null":
+            try:
+                due_iso = datetime.fromisoformat(due_raw.strip()).isoformat()
+            except ValueError:
+                due_iso = None
+
+        title_hash = hashlib.sha1(title.encode("utf-8")).hexdigest()[:8]
+        fp = f"ai:{primary.fingerprint}:{title_hash}"
+        if fp in dismissed:
+            continue
+
+        results.append(
+            TodoTask(
+                id=f"ai_{int(ref_now.timestamp())}_{idx_t}_{title_hash}",
+                title=title,
+                summary=str(item.get("summary") or "").strip(),
+                source=primary.source,
+                chat_name=primary.chat_name,
+                chat_id=primary.chat_id,
+                sender=primary.sender,
+                due_date=due_iso,
+                due_label=str(item.get("dueLabel") or "待确认时间").strip(),
+                message_time=primary.timestamp.isoformat(),
+                category=str(item.get("category") or "other").strip(),
+                priority=str(item.get("priority") or "normal").strip(),
+                extracted_by_ai=True,
+                fingerprint=fp,
+                evidences=evidences,
+                updated_at=ref_now.isoformat(),
+            )
+        )
+    return results
+
+
+def extract_tasks_via_cloud_ai(
+    *,
+    cloud_url: str,
+    auth_token: str,
+    candidates: List[RawMessage],
+    existing_tasks: List[TodoTask],
+    dismissed: Set[str],
+    redact_pii: bool = True,
+    now: Optional[datetime] = None,
+    timeout: int = 45,
+) -> List[TodoTask]:
+    """Call locked-down Cloudflare Worker /api/extract without exposing any LLM key on client."""
+    base = cloud_url.strip().rstrip("/")
+    tok = auth_token.strip()
+    if not base or len(tok) < 6 or not candidates:
+        return []
+
+    ref_now = now or datetime.now()
+    batch = candidates[:30]
+    cal_hint = build_calendar_hint(ref_now)
+    existing_titles = [
+        f"{t.title}（{t.chat_name}，{t.due_label}）"
+        for t in existing_tasks
+        if not t.is_completed
+    ][:40]
+
+    msg_payload: List[Dict[str, Any]] = []
+    for idx, m in enumerate(batch):
+        text = redact_sensitive_text(m.content) if redact_pii else m.content
+        msg_payload.append(
+            {
+                "idx": idx,
+                "platform": m.source,
+                "chat": m.chat_name,
+                "sender": m.sender,
+                "time": m.timestamp.strftime("%Y-%m-%dT%H:%M"),
+                "isAtAll": m.is_at_all,
+                "hasAttachment": m.has_attachment,
+                "text": text[:340],
+            }
+        )
+
+    body = json.dumps(
+        {
+            "calendarHint": cal_hint,
+            "existingTitles": existing_titles,
+            "messages": msg_payload,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+    endpoint = base if base.endswith("/api/extract") else f"{base}/api/extract"
+    req = urllib.request.Request(
+        endpoint,
+        data=body,
+        headers={
+            "User-Agent": "TaskLineCollector/1.0",
+            "Content-Type": "application/json; charset=utf-8",
+            "Authorization": f"Bearer {tok}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        parsed = json.loads(resp.read().decode("utf-8"))
+    raw_tasks = parsed.get("tasks") or []
+    return _materialize_ai_tasks(raw_tasks, batch, dismissed, ref_now)
+
+
 def extract_tasks_with_llm(
     *,
     api_key: str,
@@ -141,57 +269,4 @@ def extract_tasks_with_llm(
     content = str(raw_resp["choices"][0]["message"]["content"])
     parsed = json.loads(_extract_json_object(content))
     raw_tasks = parsed.get("tasks") or []
-
-    results: List[TodoTask] = []
-    for idx_t, item in enumerate(raw_tasks):
-        if not isinstance(item, dict):
-            continue
-        title = str(item.get("title") or "").strip()
-        if not title:
-            continue
-
-        indices = [
-            int(i)
-            for i in (item.get("sourceIndices") or [])
-            if isinstance(i, int) and 0 <= i < len(batch)
-        ]
-        if not indices:
-            indices = [0]
-        primary = batch[indices[0]]
-        evidences = [batch[i].to_evidence_dict() for i in indices]
-
-        due_raw = item.get("dueDate")
-        due_iso: Optional[str] = None
-        if isinstance(due_raw, str) and due_raw.strip() and due_raw.strip().lower() != "null":
-            try:
-                due_iso = datetime.fromisoformat(due_raw.strip()).isoformat()
-            except ValueError:
-                due_iso = None
-
-        title_hash = hashlib.sha1(title.encode("utf-8")).hexdigest()[:8]
-        fp = f"ai:{primary.fingerprint}:{title_hash}"
-        if fp in dismissed:
-            continue
-
-        results.append(
-            TodoTask(
-                id=f"ai_{int(ref_now.timestamp())}_{idx_t}_{title_hash}",
-                title=title,
-                summary=str(item.get("summary") or "").strip(),
-                source=primary.source,
-                chat_name=primary.chat_name,
-                chat_id=primary.chat_id,
-                sender=primary.sender,
-                due_date=due_iso,
-                due_label=str(item.get("dueLabel") or "待确认时间").strip(),
-                message_time=primary.timestamp.isoformat(),
-                category=str(item.get("category") or "other").strip(),
-                priority=str(item.get("priority") or "normal").strip(),
-                extracted_by_ai=True,
-                fingerprint=fp,
-                evidences=evidences,
-                updated_at=ref_now.isoformat(),
-            )
-        )
-
-    return results
+    return _materialize_ai_tasks(raw_tasks, batch, dismissed, ref_now)

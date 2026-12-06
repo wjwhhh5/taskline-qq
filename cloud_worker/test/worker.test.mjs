@@ -160,3 +160,68 @@ test("6-digit one-time pairing code create and claim", async () => {
   );
   assert.equal(reuseRes.status, 404);
 });
+
+test("locked-down /api/extract enforces auth, quota, and schema-only response", async () => {
+  let capturedBody = null;
+  const mockFetch = async (_url, opts) => {
+    capturedBody = JSON.parse(opts.body);
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                tasks: [
+                  {
+                    title: "提交编译原理实验二",
+                    summary: "明天20点前传学习通",
+                    dueDate: "2026-12-07T20:00",
+                    dueLabel: "明天 20:00",
+                    category: "lab",
+                    priority: "urgent",
+                    sourceIndices: [0],
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const env = {
+    TASKLINE_KV: createMemoryKV(),
+    DEEPSEEK_API_KEY: "test_secret_key_never_leaked",
+    MAX_DAILY_USER_CALLS: "2",
+    __fetch: mockFetch,
+  };
+  const headers = {
+    Authorization: "Bearer classmate_token_abc",
+    "Content-Type": "application/json",
+  };
+  const payload = {
+    calendarHint: "2026-12-06 周日(今天)，2026-12-07 周一(明天)",
+    messages: [{ idx: 0, platform: "wechat", chat: "编译原理群", sender: "助教", time: "2026-12-06T20:00", text: "明天20点前交实验二" }],
+  };
+
+  // Call 1 succeeds
+  const r1 = await worker.fetch(new Request("https://sync.example.com/api/extract", { method: "POST", headers, body: JSON.stringify(payload) }), env);
+  assert.equal(r1.status, 200);
+  const d1 = await r1.json();
+  assert.equal(d1.tasks.length, 1);
+  assert.equal(d1.tasks[0].title, "提交编译原理实验二");
+  assert.equal(d1.remainingToday, 1);
+  // Ensure locked server-side prompt was sent and response_format forced to json_object
+  assert.equal(capturedBody.response_format.type, "json_object");
+  assert.ok(capturedBody.messages[0].content.includes("Prompt Injection"));
+
+  // Call 2 succeeds
+  const r2 = await worker.fetch(new Request("https://sync.example.com/api/extract", { method: "POST", headers, body: JSON.stringify(payload) }), env);
+  assert.equal(r2.status, 200);
+
+  // Call 3 exceeds per-user daily quota -> 429
+  const r3 = await worker.fetch(new Request("https://sync.example.com/api/extract", { method: "POST", headers, body: JSON.stringify(payload) }), env);
+  assert.equal(r3.status, 429);
+});

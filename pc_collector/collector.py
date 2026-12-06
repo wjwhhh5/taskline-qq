@@ -28,7 +28,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from extractors.deepseek_llm import extract_tasks_with_llm  # noqa: E402
+from extractors.deepseek_llm import extract_tasks_via_cloud_ai, extract_tasks_with_llm  # noqa: E402
 from extractors.models import DEFAULT_BLOCKED_KEYWORDS, RawMessage, TodoTask, merge_task_lists  # noqa: E402
 from extractors.qq_napcat import check_napcat_status, collect_qq_messages  # noqa: E402
 from extractors.rule_filter import extract_tasks_by_rules, is_candidate_actionable  # noqa: E402
@@ -64,6 +64,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     "llm": {
         "enabled": True,
+        "use_cloud_ai": True,
         "base_url": "https://api.deepseek.com/v1",
         "model": "deepseek-chat",
         "api_key": "",
@@ -309,15 +310,27 @@ class CollectorEngine:
                 candidates.append(m)
                 seen_fps.add(m.fingerprint)
 
-            # 4. Extract structured tasks (DeepSeek LLM if configured, else local rule extractor)
+            # 4. Extract structured tasks (Own API Key -> Default Cloud AI -> Local Rule Fallback)
             llm_cfg = self.cfg.get("llm") or {}
+            llm_enabled = bool(llm_cfg.get("enabled", True))
             llm_key = str(llm_cfg.get("api_key") or "").strip()
-            use_llm = bool(llm_cfg.get("enabled", True)) and bool(llm_key)
+            sync_http = (self.cfg.get("sync") or {}).get("http") or {}
+            cloud_ai_url = str(sync_http.get("url") or "").strip()
+            cloud_ai_token = str(
+                sync_http.get("token") or (self.cfg.get("server") or {}).get("access_token") or ""
+            ).strip()
+            use_cloud_ai = (
+                llm_enabled
+                and not llm_key
+                and bool(llm_cfg.get("use_cloud_ai", True))
+                and bool(cloud_ai_url)
+                and len(cloud_ai_token) >= 6
+            )
             extracted_tasks: List[TodoTask] = []
             extractor_used = "rules"
 
             if candidates:
-                if use_llm:
+                if llm_enabled and llm_key:
                     try:
                         extracted_tasks = extract_tasks_with_llm(
                             api_key=llm_key,
@@ -332,6 +345,27 @@ class CollectorEngine:
                         extractor_used = f"llm({llm_cfg.get('model') or 'deepseek-chat'})"
                     except Exception as exc:  # noqa: BLE001
                         _log(f"AI 提炼失败，自动降级为本地规则提取: {exc}")
+                        extracted_tasks = extract_tasks_by_rules(
+                            candidates,
+                            existing_tasks=remote_tasks,
+                            dismissed=dismissed_set,
+                            now=now,
+                        )
+                        extractor_used = "rules(fallback)"
+                elif use_cloud_ai:
+                    try:
+                        extracted_tasks = extract_tasks_via_cloud_ai(
+                            cloud_url=cloud_ai_url,
+                            auth_token=cloud_ai_token,
+                            candidates=candidates,
+                            existing_tasks=remote_tasks,
+                            dismissed=dismissed_set,
+                            redact_pii=bool(llm_cfg.get("redact_pii", True)),
+                            now=now,
+                        )
+                        extractor_used = "cloud_ai"
+                    except Exception as exc:  # noqa: BLE001
+                        _log(f"云端共享 AI 暂不可用，自动降级为本地规则提取: {exc}")
                         extracted_tasks = extract_tasks_by_rules(
                             candidates,
                             existing_tasks=remote_tasks,
@@ -439,8 +473,12 @@ def run_doctor(cfg: Dict[str, Any], engine: CollectorEngine) -> int:
 
     llm_cfg = cfg.get("llm") or {}
     has_key = bool(str(llm_cfg.get("api_key") or "").strip())
+    sync_http = (cfg.get("sync") or {}).get("http") or {}
+    has_cloud_ai = bool(llm_cfg.get("use_cloud_ai", True)) and bool(str(sync_http.get("url") or "").strip())
     if llm_cfg.get("enabled", True) and has_key:
-        print(f"[OK]   AI 提炼     : 已配置 {llm_cfg.get('model')} (脱敏={'开' if llm_cfg.get('redact_pii', True) else '关'})")
+        print(f"[OK]   AI 提炼     : 已配置个人 {llm_cfg.get('model')} (脱敏={'开' if llm_cfg.get('redact_pii', True) else '关'})")
+    elif llm_cfg.get("enabled", True) and has_cloud_ai:
+        print(f"[OK]   AI 提炼     : 已启用免费云端 AI 提炼（无需个人 Key，脱敏={'开' if llm_cfg.get('redact_pii', True) else '关'}）")
     else:
         print("[INFO] AI 提炼     : 未填写 api_key，将自动使用零成本本地规则提取")
 

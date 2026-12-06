@@ -210,14 +210,17 @@ SETUP_DASHBOARD_HTML = r"""<!DOCTYPE html>
     </div>
 
     <div class="card">
-      <h2>3. AI 智能提炼（可选，不填则用本机免费规则提取）</h2>
+      <h2>3. AI 智能提炼（已默认免费开启云端 AI，免填 Key）</h2>
       <div class="row">
-        <label>DeepSeek / OpenAI 兼容 API Key<input type="password" id="llmKey" placeholder="sk-...（留空也能正常工作）" /></label>
-        <label>模型名称<input type="text" id="llmModel" placeholder="deepseek-chat" /></label>
+        <label class="chk"><input type="checkbox" id="useCloudAi" /> 使用内置免费云端 AI 提炼（推荐：无需填写个人 API Key，本地先打码脱敏）</label>
+        <label class="chk"><input type="checkbox" id="redactPii" /> 发送给 AI 前自动对手机号 / 身份证 / 邮箱脱敏</label>
       </div>
       <div class="row">
-        <label>API Base URL<input type="text" id="llmBaseUrl" placeholder="https://api.deepseek.com/v1" /></label>
-        <label class="chk"><input type="checkbox" id="redactPii" /> 发送给 AI 前自动对手机号 / 身份证 / 邮箱脱敏</label>
+        <label>个人 DeepSeek / OpenAI 兼容 API Key（可选，留空即免费用云端 AI）<input type="password" id="llmKey" placeholder="留空自动使用免费云端 AI" /></label>
+        <label>模型名称（仅填个人 Key 时生效）<input type="text" id="llmModel" placeholder="deepseek-chat" /></label>
+      </div>
+      <div class="row">
+        <label>API Base URL（仅填个人 Key 时生效）<input type="text" id="llmBaseUrl" placeholder="https://api.deepseek.com/v1" /></label>
       </div>
     </div>
 
@@ -271,6 +274,7 @@ SETUP_DASHBOARD_HTML = r"""<!DOCTYPE html>
       document.getElementById('winMode').value = (c.wechat_windows && c.wechat_windows.mode) || 'auto';
       document.getElementById('winDbDir').value = (c.wechat_windows && c.wechat_windows.db_dir) || '';
       document.getElementById('pollInterval').value = c.poll_interval_seconds || 180;
+      document.getElementById('useCloudAi').checked = !(c.llm && c.llm.use_cloud_ai === false);
       document.getElementById('llmKey').value = (c.llm && c.llm.api_key) || '';
       document.getElementById('llmModel').value = (c.llm && c.llm.model) || 'deepseek-chat';
       document.getElementById('llmBaseUrl').value = (c.llm && c.llm.base_url) || 'https://api.deepseek.com/v1';
@@ -304,6 +308,7 @@ SETUP_DASHBOARD_HTML = r"""<!DOCTYPE html>
         wechat_windows: { enabled: true, mode: document.getElementById('winMode').value, db_dir: document.getElementById('winDbDir').value.trim() },
         llm: {
           enabled: true,
+          use_cloud_ai: document.getElementById('useCloudAi').checked,
           api_key: document.getElementById('llmKey').value.trim(),
           model: document.getElementById('llmModel').value.trim() || 'deepseek-chat',
           base_url: document.getElementById('llmBaseUrl').value.trim() || 'https://api.deepseek.com/v1',
