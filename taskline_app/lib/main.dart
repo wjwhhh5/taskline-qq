@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'models/task_models.dart';
 import 'services/android_qq_bridge.dart';
+import 'services/cloud_sync_service.dart';
 import 'services/llm_extractor.dart';
 import 'services/rule_extractor.dart';
 import 'services/storage_service.dart';
@@ -13,6 +14,7 @@ import 'utils/date_helpers.dart';
 import 'widgets/mobile_shell.dart';
 import 'widgets/new_task_dialog.dart';
 import 'widgets/settings_dialog.dart';
+import 'widgets/surface_style.dart';
 import 'widgets/task_inspector.dart';
 import 'widgets/timeline_view.dart';
 
@@ -45,7 +47,15 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
   ChannelHealth _health = const ChannelHealth();
 
   bool _androidNotifGranted = false;
-  StreamSubscription<CapturedQqNotification>? _qqSub;
+  bool _androidPostNotifGranted = true;
+  bool _androidExactAlarmGranted = true;
+  int _scheduledReminderCount = 0;
+  StreamSubscription<AndroidLiveEvent>? _qqSub;
+
+  bool _cloudSyncing = false;
+  DateTime? _lastCloudSyncAt;
+  String _lastCloudSyncNote = '';
+  Timer? _cloudPushDebounce;
 
   TimelineNavFilter _navFilter = TimelineNavFilter.all;
   TaskSource? _sourceFilter;
@@ -67,6 +77,7 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _qqSub?.cancel();
+    _cloudPushDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -101,13 +112,25 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
 
   void _startAndroidQqListener() {
     _qqSub?.cancel();
-    _qqSub = AndroidQqBridge.liveNotifications().listen((notif) {
-      _handleIncomingQqNotification(notif);
+    _qqSub = AndroidQqBridge.liveEvents().listen((event) {
+      if (event.backgroundResultsReady) {
+        _drainBackgroundResults(showSummaryToast: true);
+      } else if (event.notification != null) {
+        _handleIncomingQqNotification(event.notification!);
+      }
     });
   }
 
   Future<void> _refreshAndroidState() async {
-    final granted = await AndroidQqBridge.isNotificationPermissionGranted();
+    final listenerGranted =
+        await AndroidQqBridge.isNotificationPermissionGranted();
+    final postGranted =
+        await AndroidQqBridge.isPostNotificationPermissionGranted();
+    final exactAlarmGranted =
+        await AndroidQqBridge.isExactAlarmPermissionGranted();
+
+    await _drainBackgroundResults(showSummaryToast: false);
+
     final queued = await AndroidQqBridge.drainCapturedQueue();
     final shared = await AndroidQqBridge.consumeSharedText();
 
@@ -118,7 +141,9 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
         .toList();
 
     setState(() {
-      _androidNotifGranted = granted;
+      _androidNotifGranted = listenerGranted;
+      _androidPostNotifGranted = postGranted;
+      _androidExactAlarmGranted = exactAlarmGranted;
       if (fresh.isNotEmpty) {
         _inbox = [...fresh.reversed, ..._inbox].take(120).toList();
       }
@@ -126,14 +151,144 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
 
     if (fresh.isNotEmpty) {
       await _persist();
-      if (_settings.autoExtractOnQqNotification &&
-          _settings.aiApiKey.trim().isNotEmpty) {
+      if (_settings.autoExtractOnQqNotification && _settings.hasAiCapability) {
         await _extractQqInboxItems(fresh);
       }
+    } else {
+      await _syncAndroidReminders();
     }
 
     if (shared != null && shared.isNotEmpty) {
-      await _ingestManualQqText('QQ 分享导入', shared);
+      await _ingestManualQqText('分享导入', shared, TaskSource.qq);
+    }
+
+    // Silent catch-up sync with PC collector if paired (throttled to every 2 minutes)
+    if (_settings.isCloudPaired && !_cloudSyncing) {
+      final last = _lastCloudSyncAt;
+      if (last == null ||
+          DateTime.now().difference(last) >= const Duration(minutes: 2)) {
+        unawaited(_syncWithCloud(showToast: false));
+      }
+    }
+  }
+
+  Future<void> _drainBackgroundResults({bool showSummaryToast = false}) async {
+    if (!Platform.isAndroid) return;
+    final batch = await AndroidQqBridge.drainBackgroundResults();
+    if (batch.isEmpty || !mounted) return;
+
+    final existingTaskIds = _tasks.map((t) => t.id).toSet();
+    final existingFps =
+        _tasks.map((t) => t.fingerprint).where((f) => f.isNotEmpty).toSet();
+    final newTasks = <TodoTask>[];
+
+    for (final raw in batch.rawTasks) {
+      try {
+        final t = TodoTask.fromJson(raw);
+        if (t.title.trim().isEmpty) continue;
+        if (existingTaskIds.contains(t.id)) continue;
+        if (t.fingerprint.isNotEmpty &&
+            (existingFps.contains(t.fingerprint) ||
+                _dismissedFingerprints.contains(t.fingerprint))) {
+          continue;
+        }
+        newTasks.add(t);
+        existingTaskIds.add(t.id);
+        if (t.fingerprint.isNotEmpty) existingFps.add(t.fingerprint);
+      } catch (_) {}
+    }
+
+    final existingInboxIds = _inbox.map((e) => e.id).toSet();
+    final freshInbox = batch.processedInbox
+        .where((e) => !existingInboxIds.contains(e.id))
+        .toList();
+
+    if (newTasks.isEmpty && freshInbox.isEmpty) return;
+
+    setState(() {
+      if (newTasks.isNotEmpty) {
+        _tasks = [...newTasks.reversed, ..._tasks];
+        _lastSyncTime = DateTime.now();
+        _lastSyncSummary = '后台 DeepSeek 新增 ${newTasks.length} 条';
+      }
+      if (freshInbox.isNotEmpty) {
+        _inbox = [...freshInbox.reversed, ..._inbox].take(120).toList();
+      }
+    });
+    await _persist();
+    if (showSummaryToast && newTasks.isNotEmpty) {
+      _showToast('📌 后台已自动提炼 ${newTasks.length} 条新待办并排入时间线！');
+    }
+  }
+
+  Future<void> _syncAndroidReminders() async {
+    if (!Platform.isAndroid) return;
+    final payload = _tasks
+        .where((t) => !t.isCompleted && t.dueDate != null)
+        .map((t) => {
+              'id': t.id,
+              'title': t.title,
+              'summary': t.summary,
+              'dueLabel': t.dueLabel,
+              'chatName': t.chatName,
+              'dueMillis': t.dueDate!.millisecondsSinceEpoch,
+            })
+        .toList();
+
+    final count = await AndroidQqBridge.syncDeadlineReminders(
+      enabled: _settings.deadlineReminderEnabled,
+      leadMinutes: _settings.deadlineReminderMinutes,
+      tasks: payload,
+    );
+    if (!mounted) return;
+    if (count != _scheduledReminderCount) {
+      setState(() => _scheduledReminderCount = count);
+    }
+  }
+
+  Future<void> _requestPostNotifPermission() async {
+    final granted = await AndroidQqBridge.requestPostNotificationPermission();
+    if (!mounted) return;
+    setState(() => _androidPostNotifGranted = granted);
+    if (granted) {
+      await _syncAndroidReminders();
+      _showToast('✅ 已开启系统通知权限！新作业和截止前提醒都将自动弹窗');
+    } else {
+      await AndroidQqBridge.openAppNotificationSettings();
+    }
+  }
+
+  Future<void> _sendTestNotification() async {
+    if (!_androidPostNotifGranted) {
+      final granted = await AndroidQqBridge.requestPostNotificationPermission();
+      if (!mounted) return;
+      setState(() => _androidPostNotifGranted = granted);
+      if (!granted) {
+        _showToast('请先在系统设置中开启「拾务 QQ」的通知权限');
+        await AndroidQqBridge.openAppNotificationSettings();
+        return;
+      }
+    }
+    final ok = await AndroidQqBridge.showTestNotification();
+    _showToast(ok ? '已发送测试弹窗，请看手机顶部通知栏！' : '通知发送失败，请检查系统通知权限');
+  }
+
+  Future<void> _scheduleTestReminder() async {
+    if (!_androidPostNotifGranted) {
+      final granted = await AndroidQqBridge.requestPostNotificationPermission();
+      if (!mounted) return;
+      setState(() => _androidPostNotifGranted = granted);
+      if (!granted) {
+        _showToast('请先开启系统通知权限再测试定时提醒');
+        await AndroidQqBridge.openAppNotificationSettings();
+        return;
+      }
+    }
+    final triggerAt = await AndroidQqBridge.scheduleTestReminder(seconds: 10);
+    if (triggerAt != null) {
+      _showToast('⏰ 已预约 10 秒后的截止定时弹窗！现在可以锁屏或切回桌面观察');
+    } else {
+      _showToast('预约定时测试失败，请检查系统权限');
     }
   }
 
@@ -148,7 +303,7 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
     await _persist();
 
     if (_settings.autoExtractOnQqNotification &&
-        _settings.aiApiKey.trim().isNotEmpty &&
+        _settings.hasAiCapability &&
         !_syncing) {
       await _extractQqInboxItems([notif]);
     }
@@ -165,31 +320,61 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
       List<CapturedQqNotification> targets) async {
     if (_syncing || targets.isEmpty) return;
 
-    final hasKey = _settings.aiApiKey.trim().isNotEmpty;
+    final hasPersonalKey = _settings.aiApiKey.trim().isNotEmpty;
+    final useAi = _settings.hasAiCapability;
     setState(() {
       _syncing = true;
-      _syncProgress = hasKey
-          ? '正在调用 DeepSeek (${_settings.aiModel}) 提炼 ${targets.length} 条 QQ 通知…'
-          : '未填 DeepSeek Key，正在用本地规则引擎提炼…';
+      _syncProgress = hasPersonalKey
+          ? '正在调用 DeepSeek (${_settings.aiModel}) 提炼 ${targets.length} 条通知…'
+          : (useAi
+              ? '正在调用免费云端 AI 提炼 ${targets.length} 条通知…'
+              : '正在用本地规则引擎提炼…');
     });
 
     try {
       List<TodoTask> added = [];
       String resultLabel = '已提炼';
 
-      if (hasKey) {
-        added = await LlmExtractor.extractFromQqNotifications(
-          settings: _settings,
-          notifications: targets,
-          existingTasks: _tasks,
-          dismissedFingerprints: _dismissedFingerprints,
-        );
-        resultLabel =
-            added.isNotEmpty ? 'DeepSeek 新增 ${added.length} 条' : 'DeepSeek 判定无待办';
+      if (useAi) {
+        try {
+          added = await LlmExtractor.extractFromQqNotifications(
+            settings: _settings,
+            notifications: targets,
+            existingTasks: _tasks,
+            dismissedFingerprints: _dismissedFingerprints,
+          );
+          final labelPrefix = hasPersonalKey ? 'DeepSeek' : '云端 AI';
+          resultLabel = added.isNotEmpty
+              ? '$labelPrefix 新增 ${added.length} 条'
+              : '$labelPrefix 判定无待办';
+        } catch (aiErr) {
+          // Graceful fallback to local rules if cloud AI quota or network fails
+          final candidates = targets
+              .map((n) => CandidateMessage(
+                    source: n.isWechat ? TaskSource.wechat : TaskSource.qq,
+                    chatName: n.chatName,
+                    chatId: n.chatName,
+                    sender: n.sender,
+                    timestamp: n.timestamp,
+                    text: n.content,
+                    isAtAll: n.isAtAll,
+                  ))
+              .toList();
+          added = RuleExtractor.extractTasks(
+            candidates,
+            existingTasks: _tasks,
+            dismissedFingerprints: _dismissedFingerprints,
+          );
+          resultLabel = added.isNotEmpty
+              ? '规则兜底新增 ${added.length} 条'
+              : '规则兜底无待办（AI暂不可用）';
+          if (hasPersonalKey) rethrow;
+          debugPrint('Cloud AI fallback to rules: $aiErr');
+        }
       } else {
         final candidates = targets
             .map((n) => CandidateMessage(
-                  source: TaskSource.qq,
+                  source: n.isWechat ? TaskSource.wechat : TaskSource.qq,
                   chatName: n.chatName,
                   chatId: n.chatName,
                   sender: n.sender,
@@ -224,14 +409,30 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
         _syncProgress = '';
       });
       await _persist();
+      if (added.isNotEmpty) _scheduleCloudPush();
+      if (Platform.isAndroid &&
+          added.isNotEmpty &&
+          _settings.notifyOnNewTask) {
+        await AndroidQqBridge.showNewTasksNotification(
+          added
+              .map((t) => {
+                    'id': t.id,
+                    'title': t.title,
+                    'summary': t.summary,
+                    'dueLabel': t.dueLabel,
+                    'chatName': t.chatName,
+                  })
+              .toList(),
+        );
+      }
       _showToast(added.isNotEmpty
           ? '✅ 已提取 ${added.length} 条新待办到时间线！'
           : '分析完成：未发现新的截止任务（$resultLabel）');
 
-      // Auto-drain any burst QQ notifications that arrived while DeepSeek was busy
+      // Auto-drain any burst QQ notifications that arrived while AI was busy
       if (Platform.isAndroid &&
           _settings.autoExtractOnQqNotification &&
-          _settings.aiApiKey.trim().isNotEmpty) {
+          _settings.hasAiCapability) {
         final remaining = _inbox
             .where((e) => !e.processed && !e.id.startsWith('sim_'))
             .toList();
@@ -249,22 +450,33 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
         _syncing = false;
         _syncProgress = '';
       });
-      _showToast('DeepSeek 提炼失败：$e');
+      _showToast('AI 提炼失败：$e');
     }
   }
 
-  Future<void> _ingestManualQqText(String chatName, String text) async {
+  Future<void> _ingestManualQqText(
+    String chatName,
+    String text, [
+    TaskSource source = TaskSource.qq,
+  ]) async {
     final now = DateTime.now();
+    final isWechat = source == TaskSource.wechat;
     final item = CapturedQqNotification(
       id: 'paste_${now.millisecondsSinceEpoch}',
-      packageName: 'com.tencent.mobileqq',
+      source: isWechat ? 'wechat' : 'qq',
+      packageName: isWechat ? 'com.tencent.mm' : 'com.tencent.mobileqq',
       chatName: chatName,
       sender: chatName,
       content: text,
       rawText: text,
       timestamp: now,
-      isAtAll: text.contains('@全体成员') || text.contains('@所有人'),
-      hasAttachment: text.contains('[图片') || text.contains('[文件'),
+      isAtAll: text.contains('@全体成员') ||
+          text.contains('@所有人') ||
+          text.contains('[群公告]'),
+      hasAttachment: text.contains('[图片') ||
+          text.contains('[文件') ||
+          text.contains('[小程序') ||
+          text.contains('[链接'),
     );
     setState(() {
       _inbox = [item, ..._inbox].take(120).toList();
@@ -273,25 +485,44 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
     await _extractQqInboxItems([item]);
   }
 
-  void _simulateQqNotification() {
+  void _simulateQqNotification({bool isWechat = false}) {
     final now = DateTime.now();
-    final sample = CapturedQqNotification(
-      id: 'sim_${now.millisecondsSinceEpoch}',
-      packageName: 'com.tencent.mobileqq',
-      chatName: '近代物理实验课程群',
-      sender: '实验指导老师',
-      content:
-          '@全体成员 各位同学注意，本周三下午14:30在理科楼B520做电子自旋共振实验，请提前写好预习报告并带好坐标纸；上周实验报告请在本周五18:00前统一交到课代表处。',
-      rawText:
-          '@全体成员 各位同学注意，本周三下午14:30在理科楼B520做电子自旋共振实验，请提前写好预习报告并带好坐标纸；上周实验报告请在本周五18:00前统一交到课代表处。',
-      timestamp: now,
-      isAtAll: true,
-    );
+    final sample = isWechat
+        ? CapturedQqNotification(
+            id: 'sim_wx_${now.millisecondsSinceEpoch}',
+            source: 'wechat',
+            packageName: 'com.tencent.mm',
+            chatName: '班委与学工通知群',
+            sender: '辅导员',
+            content:
+                '@所有人 请各位同学在明天下午17:00前完成本学期综测信息核对表填写，并把纸质版签字后交至学院楼208办公室，逾期将影响评奖评优。',
+            rawText:
+                '@所有人 请各位同学在明天下午17:00前完成本学期综测信息核对表填写，并把纸质版签字后交至学院楼208办公室，逾期将影响评奖评优。',
+            timestamp: now,
+            isAtAll: true,
+          )
+        : CapturedQqNotification(
+            id: 'sim_${now.millisecondsSinceEpoch}',
+            source: 'qq',
+            packageName: 'com.tencent.mobileqq',
+            chatName: '近代物理实验课程群',
+            sender: '实验指导老师',
+            content:
+                '@全体成员 各位同学注意，本周三下午14:30在理科楼B520做电子自旋共振实验，请提前写好预习报告并带好坐标纸；上周实验报告请在本周五18:00前统一交到课代表处。',
+            rawText:
+                '@全体成员 各位同学注意，本周三下午14:30在理科楼B520做电子自旋共振实验，请提前写好预习报告并带好坐标纸；上周实验报告请在本周五18:00前统一交到课代表处。',
+            timestamp: now,
+            isAtAll: true,
+          );
     setState(() {
       _inbox = [sample, ..._inbox].take(120).toList();
     });
     _persist();
-    _showToast('已模拟捕获一条 QQ 群通知，点击「DeepSeek 提炼」即可实测！');
+    _showToast(
+      isWechat
+          ? '已模拟捕获一条微信群通知，点击「DeepSeek 提炼」即可实测！'
+          : '已模拟捕获一条 QQ 群通知，点击「DeepSeek 提炼」即可实测！',
+    );
   }
 
   void _clearProcessedInbox() {
@@ -310,6 +541,9 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
       lastSyncSummary: _lastSyncSummary,
       capturedInbox: _inbox,
     ));
+    if (Platform.isAndroid) {
+      await _syncAndroidReminders();
+    }
   }
 
   Future<void> _refreshHealth() async {
@@ -372,20 +606,116 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
       );
   }
 
+  void _scheduleCloudPush() {
+    if (!_settings.isCloudPaired) return;
+    _cloudPushDebounce?.cancel();
+    _cloudPushDebounce = Timer(const Duration(seconds: 2), () {
+      if (mounted && !_cloudSyncing) {
+        unawaited(_syncWithCloud(showToast: false));
+      }
+    });
+  }
+
+  Future<void> _claimCloudPairCode(String code, {String? customUrl}) async {
+    if (_cloudSyncing) return;
+    setState(() => _cloudSyncing = true);
+    try {
+      final targetUrl = (customUrl != null && customUrl.trim().isNotEmpty)
+          ? customUrl.trim()
+          : _settings.cloudSyncUrl;
+      final token = await CloudSyncService.claimPairingCode(
+        code: code,
+        cloudUrl: targetUrl,
+      );
+      if (!mounted) return;
+      setState(() {
+        _settings = _settings.copyWith(
+          cloudSyncEnabled: true,
+          cloudSyncUrl: targetUrl,
+          cloudSyncToken: token,
+        );
+        _cloudSyncing = false;
+      });
+      await _persist();
+      await _syncWithCloud(showToast: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _cloudSyncing = false);
+      _showToast('配对失败：${e.toString().replaceFirst('Exception: ', '')}');
+    }
+  }
+
+  Future<void> _syncWithCloud({bool showToast = false}) async {
+    if (!_settings.isCloudPaired || _cloudSyncing) return;
+    setState(() => _cloudSyncing = true);
+    try {
+      final res = await CloudSyncService.syncWithCloud(
+        settings: _settings,
+        localTasks: _tasks,
+        dismissedFingerprints: _dismissedFingerprints,
+      );
+      if (!mounted) return;
+      final now = DateTime.now();
+      final note = res.newlyPulledFromPc > 0
+          ? '已从电脑端补漏 ${res.newlyPulledFromPc} 条新待办'
+          : '已与电脑端双向同步（无漏抓）';
+      setState(() {
+        _tasks = res.mergedTasks;
+        _dismissedFingerprints = res.dismissedFingerprints;
+        _settings = _settings.copyWith(
+          blockedGroupKeywords: res.blockedGroupKeywords,
+        );
+        _lastCloudSyncAt = now;
+        _lastCloudSyncNote = note;
+        _cloudSyncing = false;
+      });
+      await _persist();
+      if (showToast || res.newlyPulledFromPc > 0) {
+        _showToast('☁️ $note');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cloudSyncing = false;
+        _lastCloudSyncNote =
+            '上次同步失败：${e.toString().replaceFirst('Exception: ', '')}';
+      });
+      if (showToast) {
+        _showToast('云端补漏同步失败：${e.toString().replaceFirst('Exception: ', '')}');
+      }
+    }
+  }
+
+  void _disconnectCloudSync() {
+    setState(() {
+      _settings = _settings.copyWith(
+        cloudSyncEnabled: false,
+        cloudSyncToken: '',
+      );
+      _lastCloudSyncNote = '已解除与电脑端联动，当前独立运行';
+    });
+    _persist();
+    _showToast('已解除电脑端联动，安卓端继续独立运行');
+  }
+
   void _toggleComplete(TodoTask task) {
+    final now = DateTime.now();
     final nextDone = !task.isCompleted;
     _updateTask(task.copyWith(
       isCompleted: nextDone,
-      completedAt: nextDone ? DateTime.now() : null,
+      completedAt: nextDone ? now : null,
       clearCompletedAt: !nextDone,
+      updatedAt: now,
     ));
   }
 
   void _updateTask(TodoTask updated) {
+    final stamped = updated.copyWith(updatedAt: DateTime.now());
     setState(() {
-      _tasks = _tasks.map((t) => t.id == updated.id ? updated : t).toList();
+      _tasks = _tasks.map((t) => t.id == stamped.id ? stamped : t).toList();
     });
     _persist();
+    _scheduleCloudPush();
   }
 
   void _deleteTask(TodoTask task) {
@@ -397,6 +727,7 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
       if (_selectedTaskId == task.id) _selectedTaskId = null;
     });
     _persist();
+    _scheduleCloudPush();
     _showToast('已移除「${task.title}」，后续同步将不再重复提取');
   }
 
@@ -416,16 +747,19 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
       _selectedTaskId = null;
     });
     _persist();
+    _scheduleCloudPush();
     _showToast('已屏蔽群聊关键词「$kw」并清理相关待办');
   }
 
   void _addManualTask(TodoTask task) {
+    final stamped = task.copyWith(updatedAt: DateTime.now());
     setState(() {
-      _tasks = [task, ..._tasks];
-      _selectedTaskId = task.id;
+      _tasks = [stamped, ..._tasks];
+      _selectedTaskId = stamped.id;
     });
     _persist();
-    _showToast('已添加「${task.title}」到时间线');
+    _scheduleCloudPush();
+    _showToast('已添加「${stamped.title}」到时间线');
   }
 
   void _updateSettings(AppSettings next) {
@@ -532,7 +866,7 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
     );
 
     return MaterialApp(
-      title: Platform.isAndroid ? '拾务 QQ' : '拾务 · TaskLine',
+      title: Platform.isAndroid ? '拾务' : '拾务 · TaskLine',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messengerKey,
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
@@ -562,10 +896,15 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
               inbox: _inbox,
               settings: _settings,
               notificationPermissionGranted: _androidNotifGranted,
+              postNotificationPermissionGranted: _androidPostNotifGranted,
+              exactAlarmPermissionGranted: _androidExactAlarmGranted,
+              scheduledReminderCount: _scheduledReminderCount,
               extracting: _syncing,
               extractStatus: _syncProgress,
               navFilter: _navFilter,
+              sourceFilter: _sourceFilter,
               onNavFilterChanged: (f) => setState(() => _navFilter = f),
+              onSourceFilterChanged: (s) => setState(() => _sourceFilter = s),
               onToggleComplete: _toggleComplete,
               onUpdateTask: _updateTask,
               onDeleteTask: _deleteTask,
@@ -575,10 +914,26 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
               onRefreshPermission: _refreshAndroidState,
               onOpenPermissionSettings: () =>
                   AndroidQqBridge.openNotificationListenerSettings(),
+              onRequestPostNotificationPermission: _requestPostNotifPermission,
+              onOpenAppNotificationSettings: () =>
+                  AndroidQqBridge.openAppNotificationSettings(),
+              onOpenExactAlarmSettings: () =>
+                  AndroidQqBridge.openExactAlarmSettings(),
+              onSendTestNotification: _sendTestNotification,
+              onScheduleTestReminder: _scheduleTestReminder,
               onExtractNotifications: _extractQqInboxItems,
               onIngestManualQqText: _ingestManualQqText,
-              onSimulateQqNotification: _simulateQqNotification,
+              onSimulateQqNotification: () =>
+                  _simulateQqNotification(isWechat: false),
+              onSimulateWechatNotification: () =>
+                  _simulateQqNotification(isWechat: true),
               onClearProcessedInbox: _clearProcessedInbox,
+              cloudSyncing: _cloudSyncing,
+              lastCloudSyncNote: _lastCloudSyncNote,
+              onClaimCloudPairCode: (code, url) =>
+                  _claimCloudPairCode(code, customUrl: url),
+              onSyncWithCloud: () => _syncWithCloud(showToast: true),
+              onDisconnectCloudSync: _disconnectCloudSync,
             );
           }
           return _buildDesktopScaffold(innerContext);
@@ -598,8 +953,12 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
     final timelineGroups = DateHelpers.groupIntoTimeline(_filteredTasks);
     final selected = _selectedTask;
 
-    return Scaffold(
-      body: Row(
+    return TaskLineBackdrop(
+      style: _settings.uiStyle,
+      isDark: isDark,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Row(
         children: [
           Container(
             width: 248,
@@ -1081,6 +1440,7 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
               onBlockGroup: _blockGroup,
             ),
         ],
+      ),
       ),
     );
   }

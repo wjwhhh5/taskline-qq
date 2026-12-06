@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 import '../models/task_models.dart';
@@ -5,16 +7,22 @@ import '../services/android_qq_bridge.dart';
 import '../services/llm_extractor.dart';
 import '../utils/date_helpers.dart';
 import 'new_task_dialog.dart';
+import 'surface_style.dart';
 
 class MobileShell extends StatefulWidget {
   final List<TodoTask> tasks;
   final List<CapturedQqNotification> inbox;
   final AppSettings settings;
   final bool notificationPermissionGranted;
+  final bool postNotificationPermissionGranted;
+  final bool exactAlarmPermissionGranted;
+  final int scheduledReminderCount;
   final bool extracting;
   final String extractStatus;
   final TimelineNavFilter navFilter;
+  final TaskSource? sourceFilter;
   final ValueChanged<TimelineNavFilter> onNavFilterChanged;
+  final ValueChanged<TaskSource?> onSourceFilterChanged;
   final ValueChanged<TodoTask> onToggleComplete;
   final ValueChanged<TodoTask> onUpdateTask;
   final ValueChanged<TodoTask> onDeleteTask;
@@ -23,12 +31,24 @@ class MobileShell extends StatefulWidget {
   final ValueChanged<AppSettings> onSaveSettings;
   final VoidCallback onRefreshPermission;
   final VoidCallback onOpenPermissionSettings;
+  final VoidCallback onRequestPostNotificationPermission;
+  final VoidCallback onOpenAppNotificationSettings;
+  final VoidCallback onOpenExactAlarmSettings;
+  final VoidCallback onSendTestNotification;
+  final VoidCallback onScheduleTestReminder;
   final Future<void> Function(List<CapturedQqNotification> targetItems)
       onExtractNotifications;
-  final Future<void> Function(String chatName, String text)
+  final Future<void> Function(String chatName, String text, [TaskSource source])
       onIngestManualQqText;
   final VoidCallback onSimulateQqNotification;
+  final VoidCallback onSimulateWechatNotification;
   final VoidCallback onClearProcessedInbox;
+  final bool cloudSyncing;
+  final String lastCloudSyncNote;
+  final Future<void> Function(String code, String? customUrl)
+      onClaimCloudPairCode;
+  final Future<void> Function() onSyncWithCloud;
+  final VoidCallback onDisconnectCloudSync;
 
   const MobileShell({
     super.key,
@@ -36,10 +56,15 @@ class MobileShell extends StatefulWidget {
     required this.inbox,
     required this.settings,
     required this.notificationPermissionGranted,
+    this.postNotificationPermissionGranted = true,
+    this.exactAlarmPermissionGranted = true,
+    this.scheduledReminderCount = 0,
     required this.extracting,
     required this.extractStatus,
     required this.navFilter,
+    this.sourceFilter,
     required this.onNavFilterChanged,
+    required this.onSourceFilterChanged,
     required this.onToggleComplete,
     required this.onUpdateTask,
     required this.onDeleteTask,
@@ -48,10 +73,21 @@ class MobileShell extends StatefulWidget {
     required this.onSaveSettings,
     required this.onRefreshPermission,
     required this.onOpenPermissionSettings,
+    required this.onRequestPostNotificationPermission,
+    required this.onOpenAppNotificationSettings,
+    required this.onOpenExactAlarmSettings,
+    required this.onSendTestNotification,
+    required this.onScheduleTestReminder,
     required this.onExtractNotifications,
     required this.onIngestManualQqText,
     required this.onSimulateQqNotification,
+    required this.onSimulateWechatNotification,
     required this.onClearProcessedInbox,
+    this.cloudSyncing = false,
+    this.lastCloudSyncNote = '',
+    required this.onClaimCloudPairCode,
+    required this.onSyncWithCloud,
+    required this.onDisconnectCloudSync,
   });
 
   @override
@@ -69,6 +105,8 @@ class _MobileShellState extends State<MobileShell> {
   late TextEditingController _baseUrlCtrl;
   late TextEditingController _modelCtrl;
   late TextEditingController _blockCtrl;
+  late TextEditingController _pairCodeCtrl;
+  late TextEditingController _cloudUrlCtrl;
   bool _obscureKey = true;
   bool _testingApi = false;
   String? _apiTestMsg;
@@ -81,6 +119,8 @@ class _MobileShellState extends State<MobileShell> {
     _baseUrlCtrl = TextEditingController(text: widget.settings.aiBaseUrl);
     _modelCtrl = TextEditingController(text: widget.settings.aiModel);
     _blockCtrl = TextEditingController();
+    _pairCodeCtrl = TextEditingController();
+    _cloudUrlCtrl = TextEditingController(text: widget.settings.cloudSyncUrl);
   }
 
   @override
@@ -89,6 +129,10 @@ class _MobileShellState extends State<MobileShell> {
     if (oldWidget.settings.aiApiKey != widget.settings.aiApiKey &&
         _apiKeyCtrl.text != widget.settings.aiApiKey) {
       _apiKeyCtrl.text = widget.settings.aiApiKey;
+    }
+    if (oldWidget.settings.cloudSyncUrl != widget.settings.cloudSyncUrl &&
+        _cloudUrlCtrl.text != widget.settings.cloudSyncUrl) {
+      _cloudUrlCtrl.text = widget.settings.cloudSyncUrl;
     }
   }
 
@@ -99,6 +143,8 @@ class _MobileShellState extends State<MobileShell> {
     _baseUrlCtrl.dispose();
     _modelCtrl.dispose();
     _blockCtrl.dispose();
+    _pairCodeCtrl.dispose();
+    _cloudUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -108,6 +154,9 @@ class _MobileShellState extends State<MobileShell> {
         if (!t.isCompleted) return false;
       } else {
         if (t.isCompleted) return false;
+      }
+      if (widget.sourceFilter != null && t.source != widget.sourceFilter) {
+        return false;
       }
       if (widget.navFilter == TimelineNavFilter.urgentTwoDays) {
         if (t.dueDate == null ||
@@ -163,188 +212,358 @@ class _MobileShellState extends State<MobileShell> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hasKey = widget.settings.aiApiKey.trim().isNotEmpty;
+    final isDark = theme.brightness == Brightness.dark;
+    final uiStyle = widget.settings.uiStyle;
+    final isGlass = uiStyle == UiStyle.liquidGlass;
+    final hasAi = widget.settings.hasAiCapability;
+    final topInset =
+        isGlass ? MediaQuery.of(context).padding.top + kToolbarHeight : 0.0;
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: _showSearch && _tabIndex == 0
-            ? TextField(
-                controller: _searchCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: '搜索 QQ 群、课程或任务…',
-                  border: InputBorder.none,
-                ),
-                onChanged: (v) => setState(() => _searchQuery = v),
-              )
-            : Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF1677FF), Color(0xFF0EA5E9)],
+    return TaskLineBackdrop(
+      style: uiStyle,
+      isDark: isDark,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: isGlass,
+        extendBodyBehindAppBar: isGlass,
+        appBar: AppBar(
+          backgroundColor: isGlass
+              ? Colors.transparent
+              : (isDark ? const Color(0xFF12151C) : const Color(0xFFF6F7F9)),
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          flexibleSpace: isGlass
+              ? ClipRect(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: isDark
+                              ? [
+                                  Colors.black.withValues(alpha: 0.42),
+                                  Colors.black.withValues(alpha: 0.16),
+                                ]
+                              : [
+                                  Colors.white.withValues(alpha: 0.72),
+                                  Colors.white.withValues(alpha: 0.44),
+                                ],
+                        ),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.14)
+                                : Colors.white.withValues(alpha: 0.75),
+                            width: 0.8,
+                          ),
+                        ),
                       ),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.timeline_rounded,
-                      color: Colors.white,
-                      size: 17,
                     ),
                   ),
-                  const SizedBox(width: 9),
-                  Text(
-                    _tabIndex == 0
-                        ? '拾务 · QQ 时间线'
-                        : (_tabIndex == 1 ? 'QQ 通知捕获池' : 'DeepSeek 与权限'),
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                    ),
+                )
+              : null,
+          titleSpacing: 16,
+          title: _showSearch && _tabIndex == 0
+              ? TextField(
+                  controller: _searchCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: '搜索 QQ / 微信群、课程或任务…',
+                    border: InputBorder.none,
                   ),
-                ],
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                )
+              : Row(
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF1677FF), Color(0xFF0EA5E9)],
+                        ),
+                        borderRadius: BorderRadius.circular(isGlass ? 9 : 7),
+                      ),
+                      child: const Icon(
+                        Icons.timeline_rounded,
+                        color: Colors.white,
+                        size: 17,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Text(
+                      _tabIndex == 0
+                          ? '拾务 · 时间线'
+                          : (_tabIndex == 1 ? '通知捕获池' : '设置与联动'),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+          actions: [
+            if (_tabIndex == 0 && widget.settings.isCloudPaired)
+              IconButton(
+                tooltip: '从电脑端查漏补缺同步',
+                onPressed: widget.cloudSyncing ? null : widget.onSyncWithCloud,
+                icon: widget.cloudSyncing
+                    ? SizedBox(
+                        width: 17,
+                        height: 17,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: theme.colorScheme.primary,
+                        ),
+                      )
+                    : const Icon(Icons.cloud_sync_outlined, size: 21),
               ),
-        actions: [
-          if (_tabIndex == 0)
             IconButton(
-              icon: Icon(_showSearch ? Icons.close_rounded : Icons.search_rounded),
+              tooltip: isGlass ? '切换为扁平化风格' : '切换为液态玻璃风格',
+              icon: Icon(
+                isGlass ? Icons.blur_on_rounded : Icons.grid_view_rounded,
+                size: 20,
+                color: isGlass ? theme.colorScheme.primary : null,
+              ),
               onPressed: () {
-                setState(() {
-                  _showSearch = !_showSearch;
-                  if (!_showSearch) {
-                    _searchCtrl.clear();
-                    _searchQuery = '';
-                  }
-                });
+                final next =
+                    isGlass ? UiStyle.flat : UiStyle.liquidGlass;
+                widget.onSaveSettings(
+                  widget.settings.copyWith(uiStyle: next),
+                );
               },
             ),
-          if (_tabIndex == 0)
-            Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: ActionChip(
-                avatar: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: widget.notificationPermissionGranted
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFFF59E0B),
-                  ),
-                ),
-                label: Text(
-                  widget.notificationPermissionGranted ? 'QQ监听中' : '去授权',
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-                visualDensity: VisualDensity.compact,
+            if (_tabIndex == 0)
+              IconButton(
+                icon: Icon(
+                    _showSearch ? Icons.close_rounded : Icons.search_rounded),
                 onPressed: () {
-                  if (widget.notificationPermissionGranted) {
-                    setState(() => _tabIndex = 1);
-                  } else {
-                    widget.onOpenPermissionSettings();
-                  }
+                  setState(() {
+                    _showSearch = !_showSearch;
+                    if (!_showSearch) {
+                      _searchCtrl.clear();
+                      _searchQuery = '';
+                    }
+                  });
                 },
               ),
-            ),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (widget.extracting)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              color: theme.colorScheme.primary.withValues(alpha: 0.12),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 15,
-                    height: 15,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: theme.colorScheme.primary,
+            if (_tabIndex == 0)
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: ActionChip(
+                  backgroundColor: isGlass
+                      ? (isDark
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : Colors.white.withValues(alpha: 0.65))
+                      : null,
+                  side: isGlass
+                      ? BorderSide(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.22)
+                              : Colors.white.withValues(alpha: 0.9),
+                        )
+                      : null,
+                  avatar: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: widget.notificationPermissionGranted
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFF59E0B),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.extractStatus.isEmpty
-                          ? 'DeepSeek 正在提炼待办…'
-                          : widget.extractStatus,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.primary,
+                  label: Text(
+                    widget.notificationPermissionGranted ? '监听中' : '去授权',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    if (widget.notificationPermissionGranted) {
+                      setState(() => _tabIndex = 1);
+                    } else {
+                      widget.onOpenPermissionSettings();
+                    }
+                  },
+                ),
+              ),
+          ],
+        ),
+        body: Padding(
+          padding: EdgeInsets.only(top: topInset),
+          child: Column(
+            children: [
+              if (widget.extracting || widget.cloudSyncing)
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                  color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          widget.extracting
+                              ? (widget.extractStatus.isEmpty
+                                  ? 'AI 正在提炼待办…'
+                                  : widget.extractStatus)
+                              : '正在与电脑端云同步查漏补缺…',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: IndexedStack(
+                  index: _tabIndex,
+                  children: [
+                    _buildTimelineTab(context, hasAi),
+                    _buildInboxTab(context, hasAi),
+                    _buildSettingsTab(context),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        floatingActionButton: _tabIndex == 0
+            ? (isGlass
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: AdaptiveSurface(
+                      style: uiStyle,
+                      isDark: isDark,
+                      borderRadius: 24,
+                      accentTint: theme.colorScheme.primary,
+                      blurSigma: 22,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(27),
+                        onTap: () => _openPasteQqDialog(context),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 13),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 18,
+                                color: theme.colorScheme.primary,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                '粘贴通知',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
+                  )
+                : FloatingActionButton.extended(
+                    elevation: 0,
+                    onPressed: () => _openPasteQqDialog(context),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 19),
+                    label: const Text('粘贴通知'),
+                  ))
+            : null,
+        bottomNavigationBar: isGlass
+            ? LiquidGlassDock(
+                selectedIndex: _tabIndex,
+                unreadInboxCount: _unprocessedInboxCount,
+                settingsAlertDot: !hasAi ||
+                    !widget.notificationPermissionGranted ||
+                    !widget.postNotificationPermissionGranted,
+                isDark: isDark,
+                onSelect: (i) {
+                  setState(() => _tabIndex = i);
+                  if (i == 1 || i == 2) widget.onRefreshPermission();
+                },
+              )
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF262C3B)
+                          : const Color(0xFFE5E9F0),
+                    ),
                   ),
-                ],
+                ),
+                child: NavigationBar(
+                  elevation: 0,
+                  backgroundColor:
+                      isDark ? const Color(0xFF151923) : Colors.white,
+                  surfaceTintColor: Colors.transparent,
+                  selectedIndex: _tabIndex,
+                  onDestinationSelected: (i) {
+                    setState(() => _tabIndex = i);
+                    if (i == 1 || i == 2) widget.onRefreshPermission();
+                  },
+                  destinations: [
+                    const NavigationDestination(
+                      icon: Icon(Icons.view_timeline_outlined),
+                      selectedIcon: Icon(Icons.view_timeline_rounded),
+                      label: '时间线',
+                    ),
+                    NavigationDestination(
+                      icon: Badge(
+                        isLabelVisible: _unprocessedInboxCount > 0,
+                        label: Text('$_unprocessedInboxCount'),
+                        child: const Icon(Icons.notifications_active_outlined),
+                      ),
+                      selectedIcon: Badge(
+                        isLabelVisible: _unprocessedInboxCount > 0,
+                        label: Text('$_unprocessedInboxCount'),
+                        child: const Icon(Icons.notifications_active_rounded),
+                      ),
+                      label: '捕获池',
+                    ),
+                    NavigationDestination(
+                      icon: Badge(
+                        isLabelVisible: !hasAi ||
+                            !widget.notificationPermissionGranted ||
+                            !widget.postNotificationPermissionGranted,
+                        child: const Icon(Icons.tune_outlined),
+                      ),
+                      selectedIcon: const Icon(Icons.tune_rounded),
+                      label: '设置',
+                    ),
+                  ],
+                ),
               ),
-            ),
-          Expanded(
-            child: IndexedStack(
-              index: _tabIndex,
-              children: [
-                _buildTimelineTab(context, hasKey),
-                _buildInboxTab(context, hasKey),
-                _buildSettingsTab(context),
-              ],
-            ),
-          ),
-        ],
-      ),
-      floatingActionButton: _tabIndex == 0
-          ? FloatingActionButton.extended(
-              onPressed: () => _openPasteQqDialog(context),
-              icon: const Icon(Icons.auto_awesome_rounded, size: 19),
-              label: const Text('粘贴 QQ 通知'),
-            )
-          : null,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (i) {
-          setState(() => _tabIndex = i);
-          if (i == 1 || i == 2) widget.onRefreshPermission();
-        },
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.view_timeline_outlined),
-            selectedIcon: Icon(Icons.view_timeline_rounded),
-            label: '时间线',
-          ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: _unprocessedInboxCount > 0,
-              label: Text('$_unprocessedInboxCount'),
-              child: const Icon(Icons.notifications_active_outlined),
-            ),
-            selectedIcon: Badge(
-              isLabelVisible: _unprocessedInboxCount > 0,
-              label: Text('$_unprocessedInboxCount'),
-              child: const Icon(Icons.notifications_active_rounded),
-            ),
-            label: 'QQ 捕获池',
-          ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: !hasKey || !widget.notificationPermissionGranted,
-              child: const Icon(Icons.tune_outlined),
-            ),
-            selectedIcon: const Icon(Icons.tune_rounded),
-            label: 'DeepSeek',
-          ),
-        ],
       ),
     );
   }
 
   // ==================== TAB 0: TIMELINE ====================
-  Widget _buildTimelineTab(BuildContext context, bool hasKey) {
+  Widget _buildTimelineTab(BuildContext context, bool hasAi) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final uiStyle = widget.settings.uiStyle;
+    final isGlass = uiStyle == UiStyle.liquidGlass;
     final groups = DateHelpers.groupIntoTimeline(_filteredTasks);
 
     return Column(
@@ -352,20 +571,32 @@ class _MobileShellState extends State<MobileShell> {
         // Setup reminder banners
         if (!widget.notificationPermissionGranted)
           _SetupBanner(
+            uiStyle: uiStyle,
             color: const Color(0xFF1677FF),
             icon: Icons.notifications_active_rounded,
-            title: '开启「通知使用权」自动抓取手机 QQ 群通知',
-            subtitle: '只读取状态栏文本，不登录 QQ、不碰聊天库',
+            title: '开启「通知使用权」自动抓取 QQ / 微信群通知',
+            subtitle: '只读取状态栏文本，不登录账号、不碰聊天库',
             actionLabel: '去开启',
             onTap: widget.onOpenPermissionSettings,
           ),
-        if (!hasKey)
+        if (!widget.postNotificationPermissionGranted)
           _SetupBanner(
+            uiStyle: uiStyle,
+            color: const Color(0xFFD97706),
+            icon: Icons.notification_important_rounded,
+            title: '开启「弹窗通知权限」接收新作业与截止提醒',
+            subtitle: '后台提炼出新作业立刻弹窗，并在作业截止前自动提醒',
+            actionLabel: '去允许',
+            onTap: widget.onRequestPostNotificationPermission,
+          ),
+        if (!hasAi)
+          _SetupBanner(
+            uiStyle: uiStyle,
             color: const Color(0xFF7C3AED),
             icon: Icons.key_rounded,
-            title: '填入你的 DeepSeek API Key 开启 AI 智能提炼',
-            subtitle: '默认已预填 DeepSeek 接口与 14 天日历对照表',
-            actionLabel: '去填写',
+            title: '开启内置免费云端 AI 或填写 DeepSeek Key',
+            subtitle: '支持免 Key 云端提炼（本地先脱敏）或个人 Key 直连',
+            actionLabel: '去设置',
             onTap: () => setState(() => _tabIndex = 2),
           ),
 
@@ -377,11 +608,13 @@ class _MobileShellState extends State<MobileShell> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             children: [
               _FilterPill(
+                uiStyle: uiStyle,
                 label: '全部 (${_countFor(TimelineNavFilter.all)})',
                 selected: widget.navFilter == TimelineNavFilter.all,
                 onTap: () => widget.onNavFilterChanged(TimelineNavFilter.all),
               ),
               _FilterPill(
+                uiStyle: uiStyle,
                 label: '今明紧急 (${_countFor(TimelineNavFilter.urgentTwoDays)})',
                 selected: widget.navFilter == TimelineNavFilter.urgentTwoDays,
                 accent: const Color(0xFFE5484D),
@@ -389,6 +622,7 @@ class _MobileShellState extends State<MobileShell> {
                     widget.onNavFilterChanged(TimelineNavFilter.urgentTwoDays),
               ),
               _FilterPill(
+                uiStyle: uiStyle,
                 label: '本周 (${_countFor(TimelineNavFilter.thisWeek)})',
                 selected: widget.navFilter == TimelineNavFilter.thisWeek,
                 accent: const Color(0xFFD97706),
@@ -396,11 +630,13 @@ class _MobileShellState extends State<MobileShell> {
                     widget.onNavFilterChanged(TimelineNavFilter.thisWeek),
               ),
               _FilterPill(
+                uiStyle: uiStyle,
                 label: '本月/后续 (${_countFor(TimelineNavFilter.later)})',
                 selected: widget.navFilter == TimelineNavFilter.later,
                 onTap: () => widget.onNavFilterChanged(TimelineNavFilter.later),
               ),
               _FilterPill(
+                uiStyle: uiStyle,
                 label: '已完成 (${_countFor(TimelineNavFilter.completed)})',
                 selected: widget.navFilter == TimelineNavFilter.completed,
                 accent: const Color(0xFF10B981),
@@ -410,6 +646,18 @@ class _MobileShellState extends State<MobileShell> {
               Padding(
                 padding: const EdgeInsets.only(left: 4),
                 child: ActionChip(
+                  backgroundColor: isGlass
+                      ? (isDark
+                          ? Colors.white.withValues(alpha: 0.12)
+                          : Colors.white.withValues(alpha: 0.65))
+                      : null,
+                  side: isGlass
+                      ? BorderSide(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.22)
+                              : Colors.white.withValues(alpha: 0.9),
+                        )
+                      : null,
                   avatar: const Icon(Icons.add_rounded, size: 15),
                   label: const Text('手动新建', style: TextStyle(fontSize: 12)),
                   visualDensity: VisualDensity.compact,
@@ -421,6 +669,37 @@ class _MobileShellState extends State<MobileShell> {
                     );
                   },
                 ),
+              ),
+            ],
+          ),
+        ),
+
+        // Source filter bar (All / QQ / WeChat)
+        SizedBox(
+          height: 36,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            children: [
+              _FilterPill(
+                uiStyle: uiStyle,
+                label: '全部来源',
+                selected: widget.sourceFilter == null,
+                onTap: () => widget.onSourceFilterChanged(null),
+              ),
+              _FilterPill(
+                uiStyle: uiStyle,
+                label: 'QQ',
+                selected: widget.sourceFilter == TaskSource.qq,
+                accent: TaskSource.qq.color,
+                onTap: () => widget.onSourceFilterChanged(TaskSource.qq),
+              ),
+              _FilterPill(
+                uiStyle: uiStyle,
+                label: '微信',
+                selected: widget.sourceFilter == TaskSource.wechat,
+                accent: TaskSource.wechat.color,
+                onTap: () => widget.onSourceFilterChanged(TaskSource.wechat),
               ),
             ],
           ),
@@ -440,19 +719,20 @@ class _MobileShellState extends State<MobileShell> {
                             .withValues(alpha: 0.45),
                       ),
                       const SizedBox(height: 10),
-                      const Text('当前区间暂无 QQ 待办事项',
+                      const Text('当前区间暂无待办事项',
                           style: TextStyle(fontWeight: FontWeight.w600)),
                       const SizedBox(height: 12),
                       FilledButton.tonalIcon(
                         onPressed: () => setState(() => _tabIndex = 1),
                         icon: const Icon(Icons.notifications_rounded, size: 17),
-                        label: const Text('前往 QQ 捕获池测试'),
+                        label: const Text('前往通知捕获池测试'),
                       ),
                     ],
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 14, 90),
+                  padding: EdgeInsets.fromLTRB(
+                      12, 8, 14, isGlass ? 136 : 90),
                   itemCount: groups.length,
                   itemBuilder: (context, idx) {
                     final g = groups[idx];
@@ -552,6 +832,7 @@ class _MobileShellState extends State<MobileShell> {
                                     _MobileTaskCard(
                                       task: g.tasks[i],
                                       isDark: isDark,
+                                      uiStyle: uiStyle,
                                       onToggle: () =>
                                           widget.onToggleComplete(g.tasks[i]),
                                       onTap: () =>
@@ -575,21 +856,24 @@ class _MobileShellState extends State<MobileShell> {
   }
 
   // ==================== TAB 1: QQ INBOX ====================
-  Widget _buildInboxTab(BuildContext context, bool hasKey) {
+  Widget _buildInboxTab(BuildContext context, bool hasAi) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final uiStyle = widget.settings.uiStyle;
+    final isGlass = uiStyle == UiStyle.liquidGlass;
     final unprocessed = widget.inbox.where((e) => !e.processed).toList();
 
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-          child: Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+          child: AdaptiveSurface(
+            style: uiStyle,
+            isDark: isDark,
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                   Row(
                     children: [
                       Icon(
@@ -605,8 +889,8 @@ class _MobileShellState extends State<MobileShell> {
                       Expanded(
                         child: Text(
                           widget.notificationPermissionGranted
-                              ? 'QQ 通知栏监听运行中'
-                              : '尚未开启 QQ 通知监听权限',
+                              ? 'QQ / 微信通知栏监听运行中'
+                              : '尚未开启 QQ / 微信通知监听权限',
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 14,
@@ -625,7 +909,7 @@ class _MobileShellState extends State<MobileShell> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '已捕获 ${widget.inbox.length} 条 QQ 通知（${unprocessed.length} 条待提炼）。收到 QQ 群通知时将自动入池并${hasKey ? '由 DeepSeek 提炼' : '等待你填入 DeepSeek Key'}。',
+                    '已捕获 ${widget.inbox.length} 条 QQ / 微信通知（${unprocessed.length} 条待提炼）。收到群或私聊通知时将自动入池并${hasAi ? '由 AI 智能提炼' : '由本地规则提炼'}。',
                     style: TextStyle(
                       fontSize: 12,
                       color: theme.colorScheme.onSurfaceVariant,
@@ -642,7 +926,7 @@ class _MobileShellState extends State<MobileShell> {
                             : () => widget.onExtractNotifications(unprocessed),
                         icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                         label: Text(
-                          'DeepSeek 提炼 (${unprocessed.length})',
+                          'AI 提炼 (${unprocessed.length})',
                           style: const TextStyle(fontSize: 12.5),
                         ),
                       ),
@@ -655,14 +939,20 @@ class _MobileShellState extends State<MobileShell> {
                       OutlinedButton.icon(
                         onPressed: widget.onSimulateQqNotification,
                         icon: const Icon(Icons.science_outlined, size: 15),
-                        label: const Text('模拟一条群通知',
+                        label: const Text('模拟 QQ 通知',
+                            style: TextStyle(fontSize: 12.5)),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: widget.onSimulateWechatNotification,
+                        icon: const Icon(Icons.chat_bubble_outline_rounded,
+                            size: 15),
+                        label: const Text('模拟微信通知',
                             style: TextStyle(fontSize: 12.5)),
                       ),
                     ],
                   ),
                 ],
               ),
-            ),
           ),
         ),
         if (widget.inbox.any((e) => e.processed))
@@ -702,12 +992,12 @@ class _MobileShellState extends State<MobileShell> {
                         ),
                         const SizedBox(height: 10),
                         const Text(
-                          '还没有捕获到新的 QQ 通知',
+                          '还没有捕获到新的 QQ / 微信通知',
                           style: TextStyle(fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '开启通知使用权后，手机 QQ 弹出群消息就会出现在这里；你也可以先点上方「模拟一条群通知」或「粘贴通知」立即测试 DeepSeek 提炼！',
+                          '开启通知使用权后，手机 QQ 与微信弹出的消息都会出现在这里；你也可以先点上方「模拟 QQ / 微信通知」或「粘贴通知」立即测试 DeepSeek 提炼！',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12.5,
@@ -719,19 +1009,28 @@ class _MobileShellState extends State<MobileShell> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                  padding:
+                      EdgeInsets.fromLTRB(14, 4, 14, isGlass ? 104 : 24),
                   itemCount: widget.inbox.length,
                   itemBuilder: (context, i) {
                     final item = widget.inbox[i];
-                    return Card(
+                    return AdaptiveSurface(
+                      style: uiStyle,
+                      isDark: isDark,
                       margin: const EdgeInsets.only(bottom: 8),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
+                                _MiniBadge(
+                                  text: item.sourceLabel,
+                                  color: item.isWechat
+                                      ? TaskSource.wechat.color
+                                      : TaskSource.qq.color,
+                                ),
+                                const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
                                     '${item.chatName}${item.sender.isNotEmpty && item.sender != item.chatName ? ' · ${item.sender}' : ''}',
@@ -794,8 +1093,7 @@ class _MobileShellState extends State<MobileShell> {
                             ),
                           ],
                         ),
-                      ),
-                    );
+                      );
                   },
                 ),
         ),
@@ -803,49 +1101,272 @@ class _MobileShellState extends State<MobileShell> {
     );
   }
 
-  // ==================== TAB 2: DEEPSEEK & SETTINGS ====================
+  // ==================== TAB 2: SETTINGS, UI STYLE & PC LINKAGE ====================
   Widget _buildSettingsTab(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final uiStyle = widget.settings.uiStyle;
+    final isGlass = uiStyle == UiStyle.liquidGlass;
     final blocked = widget.settings.blockedGroupKeywords;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+      padding: EdgeInsets.fromLTRB(16, 14, 16, isGlass ? 110 : 32),
       children: [
-        // DeepSeek API Card
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.auto_awesome_rounded,
-                        size: 19, color: Color(0xFF7C3AED)),
-                    SizedBox(width: 8),
-                    Text(
-                      'DeepSeek API 配置',
+        // 0. UI Visual Style Picker (Flat vs FlClash Liquid Glass)
+        AdaptiveSurface(
+          style: uiStyle,
+          isDark: isDark,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    isGlass ? Icons.blur_on_rounded : Icons.palette_outlined,
+                    size: 19,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      '界面风格与外观',
                       style:
                           TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment<bool>(
+                        value: false,
+                        icon: Icon(Icons.light_mode_outlined, size: 15),
+                        label: Text('浅色', style: TextStyle(fontSize: 11.5)),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        icon: Icon(Icons.dark_mode_outlined, size: 15),
+                        label: Text('深色', style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ],
+                    selected: {widget.settings.darkMode},
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onSelectionChanged: (sel) {
+                      widget.onSaveSettings(
+                        widget.settings.copyWith(darkMode: sel.first),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              UiStylePicker(
+                current: uiStyle,
+                isDark: isDark,
+                onChanged: (nextStyle) {
+                  widget.onSaveSettings(
+                    widget.settings.copyWith(uiStyle: nextStyle),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // 1. Optional PC Collector Linkage ("查漏补缺")
+        AdaptiveSurface(
+          style: uiStyle,
+          isDark: isDark,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.devices_rounded,
+                      size: 19, color: Color(0xFF0EA5E9)),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      '联动电脑端（查漏补缺）',
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  _MiniBadge(
+                    text: widget.settings.isCloudPaired ? '已联动电脑' : '独立运行中',
+                    color: widget.settings.isCloudPaired
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFF64748B),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '安卓端本身即可独立抓取实时通知；联动 Windows / Mac 采集器主要用于补齐免打扰群、历史消息或手机离线期间漏掉的通知，并自动同步勾选状态。',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (!widget.settings.isCloudPaired) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _pairCodeCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        decoration: const InputDecoration(
+                          labelText: '输入电脑端 6 位配对码',
+                          hintText: '例如 482916',
+                          counterText: '',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton.icon(
+                      onPressed: widget.cloudSyncing
+                          ? null
+                          : () async {
+                              final code = _pairCodeCtrl.text.trim();
+                              if (code.isEmpty) return;
+                              await widget.onClaimCloudPairCode(
+                                code,
+                                _cloudUrlCtrl.text.trim(),
+                              );
+                              if (mounted && widget.settings.isCloudPaired) {
+                                _pairCodeCtrl.clear();
+                              }
+                            },
+                      icon: widget.cloudSyncing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.link_rounded, size: 17),
+                      label: const Text('一键联动'),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                if (widget.lastCloudSyncNote.isNotEmpty) ...[
+                  Text(
+                    widget.lastCloudSyncNote,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed:
+                          widget.cloudSyncing ? null : widget.onSyncWithCloud,
+                      icon: widget.cloudSyncing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.cloud_sync_rounded, size: 17),
+                      label: const Text('立即查漏补缺同步'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: widget.cloudSyncing
+                          ? null
+                          : widget.onDisconnectCloudSync,
+                      icon: const Icon(Icons.link_off_rounded, size: 16),
+                      label: const Text('解除联动'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // 2. Cloud AI & DeepSeek API Card
+        AdaptiveSurface(
+          style: uiStyle,
+          isDark: isDark,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+                Row(
+                  children: [
+                    const Icon(Icons.auto_awesome_rounded,
+                        size: 19, color: Color(0xFF7C3AED)),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'AI 智能提炼配置',
+                        style: TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    _MiniBadge(
+                      text: widget.settings.aiApiKey.trim().isNotEmpty
+                          ? '个人 Key'
+                          : (widget.settings.useCloudAi ? '免费云端 AI' : '本机规则'),
+                      color: const Color(0xFF7C3AED),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '密钥仅保存在你本机内部存储，直接请求 DeepSeek 官方接口，不经过任何第三方中转服务器。',
+                  '已默认启用免费云端安全 AI（发送前自动在本机对手机号/身份证/邮箱打码，APK 不含明文密钥）；如需更高额度也可填写自己的 DeepSeek Key。',
                   style: TextStyle(
                     fontSize: 12,
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('优先使用内置免费云端 AI（免填 Key）',
+                      style: TextStyle(fontSize: 13.5)),
+                  subtitle: const Text(
+                    '留空个人 Key 时生效；云端超额或断网时自动回退本机规则',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  value: widget.settings.useCloudAi,
+                  onChanged: (v) {
+                    widget.onSaveSettings(
+                      widget.settings.copyWith(useCloudAi: v, enableAi: true),
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
                 TextField(
                   controller: _apiKeyCtrl,
                   obscureText: _obscureKey,
                   decoration: InputDecoration(
-                    labelText: 'DeepSeek API Key',
-                    hintText: 'sk-xxxxxxxxxxxxxxxx',
+                    labelText: '个人 DeepSeek API Key（可选，留空免费用云端）',
+                    hintText: '留空自动走免费云端 AI；或填 sk-...',
                     border: const OutlineInputBorder(),
                     isDense: true,
                     suffixIcon: IconButton(
@@ -898,10 +1419,10 @@ class _MobileShellState extends State<MobileShell> {
                 const SizedBox(height: 10),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('收到新 QQ 通知后自动调用 DeepSeek 提炼',
+                  title: const Text('收到新 QQ / 微信通知后自动 AI 提炼',
                       style: TextStyle(fontSize: 13.5)),
                   subtitle: const Text(
-                    '会先自动过滤屏蔽群和无意义闲聊，节省 Token',
+                    '会先自动过滤屏蔽群和无意义闲聊，节省额度',
                     style: TextStyle(fontSize: 11.5),
                   ),
                   value: widget.settings.autoExtractOnQqNotification,
@@ -953,26 +1474,191 @@ class _MobileShellState extends State<MobileShell> {
                 ],
               ],
             ),
-          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // Popup Notification & Deadline Reminder Card
+        AdaptiveSurface(
+          style: uiStyle,
+          isDark: isDark,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.alarm_on_rounded,
+                      size: 19, color: Color(0xFFD97706)),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        '弹窗提醒与截止前闹钟',
+                        style: TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    _MiniBadge(
+                      text: widget.settings.deadlineReminderEnabled
+                          ? '已预约 ${widget.scheduledReminderCount} 条'
+                          : '已关闭',
+                      color: widget.settings.deadlineReminderEnabled
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFF64748B),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.postNotificationPermissionGranted
+                            ? '✅ 已开启系统通知弹窗权限'
+                            : '⚠️ 未开启通知权限，后台提炼与截止闹钟将无法弹窗',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    FilledButton.tonal(
+                      onPressed: widget.postNotificationPermissionGranted
+                          ? widget.onOpenAppNotificationSettings
+                          : widget.onRequestPostNotificationPermission,
+                      child: Text(widget.postNotificationPermissionGranted
+                          ? '通知设置'
+                          : '立即开启'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('后台提炼出新作业立刻弹通知',
+                      style: TextStyle(fontSize: 13.5)),
+                  subtitle: const Text(
+                    '即使拾务在后台或已关闭，收到 QQ / 微信作业通知后也会自动调 DeepSeek 提炼并弹窗',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  value: widget.settings.notifyOnNewTask,
+                  onChanged: (v) {
+                    widget.onSaveSettings(
+                      widget.settings.copyWith(notifyOnNewTask: v),
+                    );
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('作业截止前定时弹窗提醒',
+                      style: TextStyle(fontSize: 13.5)),
+                  subtitle: const Text(
+                    '按截止时间自动注册系统定时闹钟，完成或删除任务后自动取消；重启手机自动恢复',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  value: widget.settings.deadlineReminderEnabled,
+                  onChanged: (v) {
+                    widget.onSaveSettings(
+                      widget.settings.copyWith(deadlineReminderEnabled: v),
+                    );
+                  },
+                ),
+                if (widget.settings.deadlineReminderEnabled) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '提前多久弹窗提醒：',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: const [
+                      (30, '提前 30 分钟'),
+                      (60, '提前 1 小时'),
+                      (120, '提前 2 小时'),
+                      (360, '提前 6 小时'),
+                      (1440, '提前 1 天'),
+                    ].map((opt) {
+                      final selected =
+                          widget.settings.deadlineReminderMinutes == opt.$1;
+                      return ChoiceChip(
+                        label: Text(opt.$2, style: const TextStyle(fontSize: 12)),
+                        selected: selected,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) {
+                          widget.onSaveSettings(
+                            widget.settings
+                                .copyWith(deadlineReminderMinutes: opt.$1),
+                          );
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  if (!widget.exactAlarmPermissionGranted) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '提示：未授予“精准闹钟”权限，定时提醒可能存在数分钟系统延迟。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: widget.onOpenExactAlarmSettings,
+                          child: const Text('开启精准闹钟',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: widget.onSendTestNotification,
+                      icon: const Icon(Icons.notifications_active_outlined,
+                          size: 16),
+                      label: const Text('立即测试弹窗',
+                          style: TextStyle(fontSize: 12.5)),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: widget.onScheduleTestReminder,
+                      icon: const Icon(Icons.timer_outlined, size: 16),
+                      label: const Text('10 秒后定时测试',
+                          style: TextStyle(fontSize: 12.5)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
         ),
 
         const SizedBox(height: 14),
 
         // Android Permission & QQ Setup Guide Card
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+        AdaptiveSurface(
+          style: uiStyle,
+          isDark: isDark,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
                 const Row(
                   children: [
                     Icon(Icons.security_rounded,
                         size: 19, color: Color(0xFF1677FF)),
                     SizedBox(width: 8),
                     Text(
-                      'Android 权限与 QQ 配合指南',
+                      'Android 权限与 QQ / 微信配合指南',
                       style:
                           TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                     ),
@@ -984,8 +1670,8 @@ class _MobileShellState extends State<MobileShell> {
                     Expanded(
                       child: Text(
                         widget.notificationPermissionGranted
-                            ? '✅ 已开启「拾务 QQ 通知监听」权限'
-                            : '⚠️ 未开启通知使用权，目前无法自动捕获 QQ 通知',
+                            ? '✅ 已开启「拾务 QQ/微信通知监听」权限'
+                            : '⚠️ 未开启通知使用权，目前无法自动捕获 QQ / 微信通知',
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),
@@ -997,10 +1683,11 @@ class _MobileShellState extends State<MobileShell> {
                 ),
                 const Divider(height: 22),
                 Text(
-                  '为保证 QQ 课程群通知不被漏掉，建议确认以下 3 项：\n'
+                  '为保证 QQ 和微信课程群通知不被漏掉，建议确认以下 4 项：\n'
                   '1. 手机 QQ → 设置 → 消息通知 → 打开「通知显示消息内容」；\n'
-                  '2. 把 3～5 个核心班级/教务群取消免打扰（普通免打扰群只要老师发 @全体成员 也会被捕获）；\n'
-                  '3. 在手机系统「电池/省电管理」中将「拾务 QQ」设为允许后台运行。',
+                  '2. 手机微信 → 我 → 设置 → 新消息通知 → 打开「通知显示消息详情」；\n'
+                  '3. 核心班级/教务群取消免打扰（普通免打扰群发 @全体成员 / @所有人 也会被捕获）；\n'
+                  '4. 在系统「耗电/电池管理」中将「拾务」设为允许后台运行与自启动。',
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.55,
@@ -1009,23 +1696,22 @@ class _MobileShellState extends State<MobileShell> {
                 ),
               ],
             ),
-          ),
         ),
 
         const SizedBox(height: 14),
 
-        // Blocked groups + theme card
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+        // Blocked groups card
+        AdaptiveSurface(
+          style: uiStyle,
+          isDark: isDark,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
                 Row(
                   children: [
                     const Text(
-                      '屏蔽 QQ 噪声群关键词',
+                      '屏蔽噪声群关键词（QQ / 微信通用）',
                       style:
                           TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                     ),
@@ -1089,7 +1775,6 @@ class _MobileShellState extends State<MobileShell> {
                 ),
               ],
             ),
-          ),
         ),
       ],
     );
@@ -1145,66 +1830,93 @@ class _MobileShellState extends State<MobileShell> {
   void _openPasteQqDialog(BuildContext context) {
     final groupCtrl = TextEditingController(text: '课程通知群');
     final textCtrl = TextEditingController();
+    var selectedSource = TaskSource.qq;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          4,
-          18,
-          MediaQuery.of(ctx).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '粘贴 QQ 群通知 → DeepSeek 提炼',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: groupCtrl,
-              decoration: const InputDecoration(
-                labelText: '来源群名（可选）',
-                border: OutlineInputBorder(),
-                isDense: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            4,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '粘贴 QQ / 微信通知 → DeepSeek 提炼',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: textCtrl,
-              maxLines: 5,
-              minLines: 3,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'QQ 通知正文',
-                hintText: '长按复制 QQ 群里的作业/实验/考试通知粘贴到这里…',
-                border: OutlineInputBorder(),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('QQ'),
+                    selected: selectedSource == TaskSource.qq,
+                    selectedColor: TaskSource.qq.color.withValues(alpha: 0.16),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) =>
+                        setSheetState(() => selectedSource = TaskSource.qq),
+                  ),
+                  ChoiceChip(
+                    label: const Text('微信'),
+                    selected: selectedSource == TaskSource.wechat,
+                    selectedColor:
+                        TaskSource.wechat.color.withValues(alpha: 0.16),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) =>
+                        setSheetState(() => selectedSource = TaskSource.wechat),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: () {
-                  final txt = textCtrl.text.trim();
-                  if (txt.isEmpty) return;
-                  Navigator.of(ctx).pop();
-                  widget.onIngestManualQqText(
-                    groupCtrl.text.trim().isEmpty
-                        ? 'QQ 粘贴导入'
-                        : groupCtrl.text.trim(),
-                    txt,
-                  );
-                },
-                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                label: const Text('立即用 DeepSeek 提炼到时间线'),
+              const SizedBox(height: 10),
+              TextField(
+                controller: groupCtrl,
+                decoration: const InputDecoration(
+                  labelText: '来源群名（可选）',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 10),
+              TextField(
+                controller: textCtrl,
+                maxLines: 5,
+                minLines: 3,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: '通知正文',
+                  hintText: '长按复制 QQ 或微信群里的作业/实验/考试通知粘贴到这里…',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    final txt = textCtrl.text.trim();
+                    if (txt.isEmpty) return;
+                    Navigator.of(ctx).pop();
+                    widget.onIngestManualQqText(
+                      groupCtrl.text.trim().isEmpty
+                          ? '${selectedSource.label} 粘贴导入'
+                          : groupCtrl.text.trim(),
+                      txt,
+                      selectedSource,
+                    );
+                  },
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                  label: const Text('立即用 DeepSeek 提炼到时间线'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1296,7 +2008,7 @@ class _MobileShellState extends State<MobileShell> {
               ),
               const Divider(height: 28),
               const Text(
-                'QQ 原始聊天依据',
+                '原始聊天依据',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
@@ -1356,12 +2068,14 @@ class _MobileShellState extends State<MobileShell> {
 class _MobileTaskCard extends StatelessWidget {
   final TodoTask task;
   final bool isDark;
+  final UiStyle uiStyle;
   final VoidCallback onToggle;
   final VoidCallback onTap;
 
   const _MobileTaskCard({
     required this.task,
     required this.isDark,
+    required this.uiStyle,
     required this.onToggle,
     required this.onTap,
   });
@@ -1369,127 +2083,137 @@ class _MobileTaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isGlass = uiStyle == UiStyle.liquidGlass;
     final accent =
         task.isCompleted ? const Color(0xFF94A3B8) : task.priority.color;
-    return Material(
-      color: isDark ? const Color(0xFF181C26) : Colors.white,
-      borderRadius: BorderRadius.circular(13),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(13),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(
-              color:
-                  isDark ? const Color(0xFF262C3B) : const Color(0xFFE6EAF0),
+
+    final innerContent = ClipRRect(
+      borderRadius: BorderRadius.circular(isGlass ? 18 : 12),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: isGlass ? 3.5 : 4,
+              margin: isGlass
+                  ? const EdgeInsets.symmetric(vertical: 10)
+                  : EdgeInsets.zero,
+              decoration: BoxDecoration(
+                color: accent,
+                borderRadius: isGlass ? BorderRadius.circular(99) : null,
+              ),
             ),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(width: 4, color: accent),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          GestureDetector(
-                            onTap: onToggle,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 1, right: 9),
-                              child: Container(
-                                width: 21,
-                                height: 21,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: task.isCompleted
-                                      ? const Color(0xFF10B981)
-                                      : Colors.transparent,
-                                  border: Border.all(
-                                    color: task.isCompleted
-                                        ? const Color(0xFF10B981)
-                                        : accent,
-                                    width: 1.8,
-                                  ),
-                                ),
-                                child: task.isCompleted
-                                    ? const Icon(Icons.check_rounded,
-                                        size: 13, color: Colors.white)
-                                    : null,
-                              ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    GestureDetector(
+                      onTap: onToggle,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 1, right: 9),
+                        child: Container(
+                          width: 21,
+                          height: 21,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: task.isCompleted
+                                ? const Color(0xFF10B981)
+                                : Colors.transparent,
+                            border: Border.all(
+                              color: task.isCompleted
+                                  ? const Color(0xFF10B981)
+                                  : accent,
+                              width: 1.8,
                             ),
                           ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  task.title,
-                                  style: TextStyle(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w600,
-                                    decoration: task.isCompleted
-                                        ? TextDecoration.lineThrough
-                                        : null,
-                                  ),
-                                ),
-                                if (task.summary.isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    task.summary,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      height: 1.4,
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(height: 7),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    _MiniBadge(
-                                      text: task.dueLabel,
-                                      color: DateHelpers.accentForDate(
-                                          task.dueDate),
-                                    ),
-                                    if (task.extractedByAi)
-                                      _MiniBadge(
-                                        text: 'DeepSeek',
-                                        color: const Color(0xFF7C3AED),
-                                      ),
-                                    Text(
-                                      task.chatName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color:
-                                            theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                          child: task.isCompleted
+                              ? const Icon(Icons.check_rounded,
+                                  size: 13, color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            task.title,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              decoration: task.isCompleted
+                                  ? TextDecoration.lineThrough
+                                  : null,
                             ),
+                          ),
+                          if (task.summary.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              task.summary,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.4,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 7),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              _MiniBadge(
+                                text: task.source.label,
+                                color: task.source.color,
+                              ),
+                              _MiniBadge(
+                                text: task.dueLabel,
+                                color: DateHelpers.accentForDate(task.dueDate),
+                              ),
+                              if (task.extractedByAi)
+                                _MiniBadge(
+                                  text: 'AI',
+                                  color: const Color(0xFF7C3AED),
+                                ),
+                              Text(
+                                task.chatName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
+        ),
+      ),
+    );
+
+    return AdaptiveSurface(
+      style: uiStyle,
+      isDark: isDark,
+      borderRadius: 15,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(isGlass ? 18 : 13),
+          child: innerContent,
         ),
       ),
     );
@@ -1497,6 +2221,7 @@ class _MobileTaskCard extends StatelessWidget {
 }
 
 class _SetupBanner extends StatelessWidget {
+  final UiStyle uiStyle;
   final Color color;
   final IconData icon;
   final String title;
@@ -1505,6 +2230,7 @@ class _SetupBanner extends StatelessWidget {
   final VoidCallback onTap;
 
   const _SetupBanner({
+    this.uiStyle = UiStyle.flat,
     required this.color,
     required this.icon,
     required this.title,
@@ -1515,14 +2241,14 @@ class _SetupBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return AdaptiveSurface(
+      style: uiStyle,
+      isDark: isDark,
+      borderRadius: 13,
+      accentTint: color,
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: color.withValues(alpha: 0.28)),
-      ),
       child: Row(
         children: [
           Icon(icon, size: 19, color: color),
@@ -1562,12 +2288,14 @@ class _SetupBanner extends StatelessWidget {
 }
 
 class _FilterPill extends StatelessWidget {
+  final UiStyle uiStyle;
   final String label;
   final bool selected;
   final Color? accent;
   final VoidCallback onTap;
 
   const _FilterPill({
+    this.uiStyle = UiStyle.flat,
     required this.label,
     required this.selected,
     this.accent,
@@ -1576,13 +2304,32 @@ class _FilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isGlass = uiStyle == UiStyle.liquidGlass;
     final c = accent ?? Theme.of(context).colorScheme.primary;
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: ChoiceChip(
         label: Text(label, style: const TextStyle(fontSize: 12)),
         selected: selected,
-        selectedColor: c.withValues(alpha: 0.16),
+        backgroundColor: isGlass
+            ? (isDark
+                ? Colors.white.withValues(alpha: 0.10)
+                : Colors.white.withValues(alpha: 0.58))
+            : null,
+        selectedColor: c.withValues(alpha: isGlass ? 0.24 : 0.16),
+        side: isGlass
+            ? BorderSide(
+                color: selected
+                    ? c.withValues(alpha: 0.55)
+                    : (isDark
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : Colors.white.withValues(alpha: 0.88)),
+              )
+            : null,
+        shape: isGlass
+            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))
+            : null,
         visualDensity: VisualDensity.compact,
         onSelected: (_) => onTap(),
       ),

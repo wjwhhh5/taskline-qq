@@ -32,15 +32,52 @@ class LlmExtractor {
     return entries.join('，');
   }
 
-  /// Quick connectivity check for DeepSeek / OpenAI-compatible Chat Completions API.
+  static final RegExp _phoneRe = RegExp(r'(?<!\d)(1[3-9]\d)\d{4}(\d{4})(?!\d)');
+  static final RegExp _idCardRe =
+      RegExp(r'(?<!\d)(\d{4})\d{10,12}([0-9Xx]{2})(?!\d)');
+  static final RegExp _emailRe = RegExp(
+    r'([a-zA-Z0-9_.+-]{2})[a-zA-Z0-9_.+-]*(@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)',
+  );
+
+  static String redactSensitiveText(String text) {
+    var out = text.replaceAllMapped(_phoneRe, (m) => '${m[1]}****${m[2]}');
+    out = out.replaceAllMapped(_idCardRe, (m) => '${m[1]}************${m[2]}');
+    out = out.replaceAllMapped(_emailRe, (m) => '${m[1]}***${m[2]}');
+    return out;
+  }
+
+  /// Quick connectivity check for personal DeepSeek API or built-in Cloud AI proxy.
   static Future<String> testConnection(AppSettings settings) async {
     if (settings.aiApiKey.trim().isEmpty) {
-      throw Exception('请先填写 DeepSeek API Key');
+      if (settings.canUseCloudAi) {
+        final base =
+            settings.cloudSyncUrl.trim().replaceAll(RegExp(r'/+$'), '');
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 15);
+        try {
+          final req = await client.getUrl(Uri.parse('$base/health'));
+          req.headers.set(HttpHeaders.userAgentHeader, 'TaskLineApp/1.0');
+          final res = await req.close().timeout(const Duration(seconds: 15));
+          final body = await res.transform(utf8.decoder).join();
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            throw Exception('云端 AI 通道返回 HTTP ${res.statusCode}');
+          }
+          final parsed = jsonDecode(body) as Map<String, dynamic>;
+          if (parsed['cloudAiEnabled'] == true) {
+            return '内置免费云端 DeepSeek AI 已就绪（无需填写个人 Key，本地先脱敏）';
+          }
+          throw Exception('云端 AI 暂未开启，可填写个人 Key 或使用本地规则');
+        } finally {
+          client.close();
+        }
+      }
+      throw Exception('请开启内置免费云端 AI 或填写个人 DeepSeek API Key');
     }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final uri = _chatCompletionsUri(settings.aiBaseUrl);
       final req = await client.postUrl(uri);
+      req.headers.set(HttpHeaders.userAgentHeader, 'TaskLineApp/1.0');
       req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
       req.headers.set(
         HttpHeaders.authorizationHeader,
@@ -82,7 +119,7 @@ class LlmExtractor {
     if (notifications.isEmpty) return [];
     final candidates = notifications
         .map((n) => CandidateMessage(
-              source: TaskSource.qq,
+              source: n.isWechat ? TaskSource.wechat : TaskSource.qq,
               chatName: n.chatName,
               chatId: n.chatName,
               sender: n.sender.isNotEmpty ? n.sender : n.chatName,
@@ -125,6 +162,74 @@ class LlmExtractor {
     );
   }
 
+  static Future<List<TodoTask>> _callCloudExtract({
+    required AppSettings settings,
+    required List<CandidateMessage> candidates,
+    required List<TodoTask> existingTasks,
+    required Set<String> dismissedFingerprints,
+  }) async {
+    final base = settings.cloudSyncUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final token = settings.effectiveCloudAiToken;
+    if (base.isEmpty || token.length < 6) {
+      throw Exception('云端 AI 通道未配置');
+    }
+
+    final now = DateTime.now();
+    final calendarHint = _buildCalendarHint(now);
+    final batch = candidates.take(30).toList();
+    final existingTitles = existingTasks
+        .where((t) => !t.isCompleted)
+        .take(30)
+        .map((t) => '${t.title}（${t.chatName}，${t.dueLabel}）')
+        .toList();
+
+    final msgPayload = <Map<String, dynamic>>[];
+    for (var i = 0; i < batch.length; i++) {
+      final m = batch[i];
+      msgPayload.add({
+        'idx': i,
+        'platform': m.source.name,
+        'chat': m.chatName,
+        'sender': m.sender,
+        'time': m.timestamp.toIso8601String().substring(0, 16),
+        'isAtAll': m.isAtAll,
+        'hasAttachment': m.text.contains('[图片') ||
+            m.text.contains('[文件') ||
+            m.text.contains('[链接'),
+        'text': _clip(redactSensitiveText(m.text), 340),
+      });
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final req = await client.postUrl(Uri.parse('$base/api/extract'));
+      req.headers.set(HttpHeaders.userAgentHeader, 'TaskLineApp/1.0');
+      req.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      );
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      req.add(utf8.encode(jsonEncode({
+        'calendarHint': calendarHint,
+        'existingTitles': existingTitles,
+        'messages': msgPayload,
+      })));
+
+      final res = await req.close().timeout(const Duration(seconds: 45));
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw Exception('云端 AI 返回 ${res.statusCode}: ${_clip(body, 140)}');
+      }
+
+      final obj = jsonDecode(body) as Map<String, dynamic>;
+      final rawList = (obj['tasks'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>();
+      return _materializeTasks(rawList, batch, dismissedFingerprints);
+    } finally {
+      client.close();
+    }
+  }
+
   static Future<List<TodoTask>> _callLlmOnCandidates({
     required AppSettings settings,
     required List<CandidateMessage> candidates,
@@ -133,7 +238,15 @@ class LlmExtractor {
     required bool includeAttachmentHint,
   }) async {
     if (settings.aiApiKey.trim().isEmpty) {
-      throw Exception('尚未填写 DeepSeek API Key');
+      if (settings.canUseCloudAi) {
+        return _callCloudExtract(
+          settings: settings,
+          candidates: candidates,
+          existingTasks: existingTasks,
+          dismissedFingerprints: dismissedFingerprints,
+        );
+      }
+      throw Exception('尚未填写 DeepSeek API Key，且未开启云端 AI');
     }
 
     final now = DateTime.now();
@@ -150,6 +263,7 @@ class LlmExtractor {
       final m = candidates[i];
       msgPayload.add({
         'idx': i,
+        'platform': m.source.label,
         'chat': m.chatName,
         'sender': m.sender,
         'time': m.timestamp.toIso8601String().substring(0, 16),
@@ -159,14 +273,14 @@ class LlmExtractor {
     }
 
     final attachmentRule = includeAttachmentHint
-        ? '\n4. 如果某条 QQ 群通知包含 `@全体成员` 且内容仅为 `[图片]` 或 `[文件]`（通知栏看不到原图/附件），请生成一条提醒卡片（例如「查看【群名】发布的图片/文件通知」），优先级设为 normal，提醒用户去 QQ 核对。'
+        ? '\n4. 如果某条群通知包含 `@全体成员`、`@所有人` 或 `[群公告]`，且内容仅为 `[图片]`、`[文件]`、`[链接]` 或 `[小程序]`（通知栏看不到原图/附件），请生成一条提醒卡片（例如「查看【群名】发布的图片/文件通知」），优先级设为 normal，提醒用户去对应软件核对。'
         : '';
 
-    final systemPrompt = '''你是面向大学生的 QQ 待办时间线提炼助手。
+    final systemPrompt = '''你是面向大学生的 QQ / 微信待办时间线提炼助手。
 未来14天日期对照表（请严格按此换算“明天/本周五/下周三”等相对时间）：
 $calendarHint
 
-请从提供的 QQ 通知消息中，提炼出**需要用户关注或行动的新待办/作业/实验/考试/报名/截止日程**。
+请从提供的 QQ / 微信通知消息中，提炼出**需要用户关注或行动的新待办/作业/实验/考试/报名/截止日程**。
 
 规则：
 1. 严格忽略闲聊、广告、拼单、无意义表情，以及「已有待办列表」中已经涵盖的同一件事。
@@ -190,7 +304,7 @@ $calendarHint
     final userPrompt = '''已有待办列表（请勿重复提取相同事项）：
 ${existingTitles.isEmpty ? '（无）' : existingTitles}
 
-待分析的 QQ 消息：
+待分析的 QQ / 微信消息：
 ${jsonEncode(msgPayload)}''';
 
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
@@ -227,61 +341,69 @@ ${jsonEncode(msgPayload)}''';
       final obj = jsonDecode(jsonStr) as Map<String, dynamic>;
       final rawList = (obj['tasks'] as List<dynamic>? ?? [])
           .whereType<Map<String, dynamic>>();
-
-      final result = <TodoTask>[];
-      for (final item in rawList) {
-        final indices = (item['sourceIndices'] as List<dynamic>? ?? [])
-            .map((e) => int.tryParse(e.toString()) ?? -1)
-            .where((i) => i >= 0 && i < candidates.length)
-            .toList();
-        final primary =
-            indices.isNotEmpty ? candidates[indices.first] : candidates.first;
-        final evidences = (indices.isNotEmpty ? indices : [0])
-            .map((i) => candidates[i])
-            .map((m) => RawMessageEvidence(
-                  source: m.source,
-                  chatName: m.chatName,
-                  chatId: m.chatId,
-                  sender: m.sender,
-                  timestamp: m.timestamp,
-                  content: m.text,
-                ))
-            .toList();
-
-        final title = (item['title'] as String? ?? '').trim();
-        if (title.isEmpty) continue;
-        final dueRaw = item['dueDate'] as String?;
-        final dueDate = (dueRaw != null && dueRaw != 'null')
-            ? DateTime.tryParse(dueRaw)
-            : null;
-
-        final fp = 'ai:${primary.fingerprint}:${title.hashCode.abs()}';
-        if (dismissedFingerprints.contains(fp)) continue;
-
-        result.add(
-          TodoTask(
-            id: 'ai_${DateTime.now().millisecondsSinceEpoch}_${result.length}',
-            title: title,
-            summary: (item['summary'] as String? ?? '').trim(),
-            source: primary.source,
-            chatName: primary.chatName,
-            chatId: primary.chatId,
-            sender: primary.sender,
-            dueDate: dueDate,
-            dueLabel: (item['dueLabel'] as String? ?? '待确认时间').trim(),
-            messageTime: primary.timestamp,
-            category: TaskCategoryX.fromName(item['category'] as String?),
-            priority: TaskPriorityX.fromName(item['priority'] as String?),
-            extractedByAi: true,
-            fingerprint: fp,
-            evidences: evidences,
-          ),
-        );
-      }
-      return result;
+      return _materializeTasks(rawList, candidates, dismissedFingerprints);
     } finally {
       client.close();
     }
+  }
+
+  static List<TodoTask> _materializeTasks(
+    Iterable<Map<String, dynamic>> rawList,
+    List<CandidateMessage> candidates,
+    Set<String> dismissedFingerprints,
+  ) {
+    final now = DateTime.now();
+    final result = <TodoTask>[];
+    for (final item in rawList) {
+      final indices = (item['sourceIndices'] as List<dynamic>? ?? [])
+          .map((e) => int.tryParse(e.toString()) ?? -1)
+          .where((i) => i >= 0 && i < candidates.length)
+          .toList();
+      final primary =
+          indices.isNotEmpty ? candidates[indices.first] : candidates.first;
+      final evidences = (indices.isNotEmpty ? indices : [0])
+          .map((i) => candidates[i])
+          .map((m) => RawMessageEvidence(
+                source: m.source,
+                chatName: m.chatName,
+                chatId: m.chatId,
+                sender: m.sender,
+                timestamp: m.timestamp,
+                content: m.text,
+              ))
+          .toList();
+
+      final title = (item['title'] as String? ?? '').trim();
+      if (title.isEmpty) continue;
+      final dueRaw = item['dueDate'] as String?;
+      final dueDate =
+          (dueRaw != null && dueRaw != 'null') ? DateTime.tryParse(dueRaw) : null;
+
+      final fp = 'ai:${primary.fingerprint}:${title.hashCode.abs()}';
+      if (dismissedFingerprints.contains(fp)) continue;
+
+      result.add(
+        TodoTask(
+          id: 'ai_${now.millisecondsSinceEpoch}_${result.length}',
+          title: title,
+          summary: (item['summary'] as String? ?? '').trim(),
+          source: primary.source,
+          chatName: primary.chatName,
+          chatId: primary.chatId,
+          sender: primary.sender,
+          dueDate: dueDate,
+          dueLabel: (item['dueLabel'] as String? ?? '待确认时间').trim(),
+          messageTime: primary.timestamp,
+          category: TaskCategoryX.fromName(item['category'] as String?),
+          priority: TaskPriorityX.fromName(item['priority'] as String?),
+          extractedByAi: true,
+          fingerprint: fp,
+          evidences: evidences,
+          updatedAt: now,
+        ),
+      );
+    }
+    return result;
   }
 
   static Uri _chatCompletionsUri(String baseUrl) {

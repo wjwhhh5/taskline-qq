@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 class CapturedQqNotification {
   final String id;
+  final String source;
   final String packageName;
   final String chatName;
   final String sender;
@@ -17,6 +18,7 @@ class CapturedQqNotification {
 
   const CapturedQqNotification({
     required this.id,
+    this.source = 'qq',
     required this.packageName,
     required this.chatName,
     required this.sender,
@@ -29,12 +31,18 @@ class CapturedQqNotification {
     this.extractResultNote,
   });
 
+  bool get isWechat =>
+      source == 'wechat' || packageName == 'com.tencent.mm';
+
+  String get sourceLabel => isWechat ? '微信' : 'QQ';
+
   CapturedQqNotification copyWith({
     bool? processed,
     String? extractResultNote,
   }) {
     return CapturedQqNotification(
       id: id,
+      source: source,
       packageName: packageName,
       chatName: chatName,
       sender: sender,
@@ -50,6 +58,7 @@ class CapturedQqNotification {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'source': source,
         'packageName': packageName,
         'chatName': chatName,
         'sender': sender,
@@ -65,10 +74,18 @@ class CapturedQqNotification {
   factory CapturedQqNotification.fromMap(Map<dynamic, dynamic> map) {
     final tsMs = (map['timestampMs'] as num?)?.toInt() ??
         DateTime.now().millisecondsSinceEpoch;
+    final pkg = (map['packageName'] ?? 'com.tencent.mobileqq').toString();
+    final rawSource = (map['source'] ?? '').toString().trim().toLowerCase();
+    final resolvedSource = (rawSource == 'wechat' || rawSource == 'qq')
+        ? rawSource
+        : (pkg == 'com.tencent.mm' ? 'wechat' : 'qq');
     return CapturedQqNotification(
-      id: (map['id'] ?? 'qq_$tsMs').toString(),
-      packageName: (map['packageName'] ?? 'com.tencent.mobileqq').toString(),
-      chatName: (map['chatName'] ?? 'QQ消息').toString(),
+      id: (map['id'] ?? '${resolvedSource}_$tsMs').toString(),
+      source: resolvedSource,
+      packageName: pkg,
+      chatName: (map['chatName'] ??
+              (resolvedSource == 'wechat' ? '微信消息' : 'QQ消息'))
+          .toString(),
       sender: (map['sender'] ?? '').toString(),
       content: (map['content'] ?? '').toString(),
       rawText: (map['rawText'] ?? map['content'] ?? '').toString(),
@@ -79,6 +96,34 @@ class CapturedQqNotification {
       extractResultNote: map['extractResultNote'] as String?,
     );
   }
+}
+
+class AndroidLiveEvent {
+  final CapturedQqNotification? notification;
+  final bool backgroundResultsReady;
+
+  const AndroidLiveEvent._({
+    this.notification,
+    this.backgroundResultsReady = false,
+  });
+
+  factory AndroidLiveEvent.notification(CapturedQqNotification notif) =>
+      AndroidLiveEvent._(notification: notif);
+
+  factory AndroidLiveEvent.backgroundReady() =>
+      const AndroidLiveEvent._(backgroundResultsReady: true);
+}
+
+class BackgroundExtractionBatch {
+  final List<Map<String, dynamic>> rawTasks;
+  final List<CapturedQqNotification> processedInbox;
+
+  const BackgroundExtractionBatch({
+    required this.rawTasks,
+    required this.processedInbox,
+  });
+
+  bool get isEmpty => rawTasks.isEmpty && processedInbox.isEmpty;
 }
 
 class AndroidQqBridge {
@@ -104,6 +149,53 @@ class AndroidQqBridge {
     if (!isAndroid) return;
     try {
       await _method.invokeMethod<bool>('openNotificationListenerSettings');
+    } catch (_) {}
+  }
+
+  static Future<bool> isPostNotificationPermissionGranted() async {
+    if (!isAndroid) return true;
+    try {
+      final granted = await _method
+          .invokeMethod<bool>('isPostNotificationPermissionGranted');
+      return granted ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> requestPostNotificationPermission() async {
+    if (!isAndroid) return true;
+    try {
+      final granted = await _method
+          .invokeMethod<bool>('requestPostNotificationPermission');
+      return granted ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openAppNotificationSettings() async {
+    if (!isAndroid) return;
+    try {
+      await _method.invokeMethod<bool>('openAppNotificationSettings');
+    } catch (_) {}
+  }
+
+  static Future<bool> isExactAlarmPermissionGranted() async {
+    if (!isAndroid) return true;
+    try {
+      final granted =
+          await _method.invokeMethod<bool>('isExactAlarmPermissionGranted');
+      return granted ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> openExactAlarmSettings() async {
+    if (!isAndroid) return;
+    try {
+      await _method.invokeMethod<bool>('openExactAlarmSettings');
     } catch (_) {}
   }
 
@@ -133,6 +225,110 @@ class AndroidQqBridge {
     }
   }
 
+  static Future<BackgroundExtractionBatch> drainBackgroundResults() async {
+    if (!isAndroid) {
+      return const BackgroundExtractionBatch(
+        rawTasks: [],
+        processedInbox: [],
+      );
+    }
+    try {
+      final raw =
+          await _method.invokeMethod<Map<dynamic, dynamic>>('drainBackgroundResults');
+      if (raw == null) {
+        return const BackgroundExtractionBatch(
+          rawTasks: [],
+          processedInbox: [],
+        );
+      }
+      final rawTaskList = (raw['tasks'] as List<dynamic>? ?? [])
+          .whereType<Map<dynamic, dynamic>>()
+          .map(_deepStringKeyMap)
+          .toList();
+      final rawInboxList = (raw['inbox'] as List<dynamic>? ?? [])
+          .whereType<Map<dynamic, dynamic>>()
+          .map(CapturedQqNotification.fromMap)
+          .toList();
+      return BackgroundExtractionBatch(
+        rawTasks: rawTaskList,
+        processedInbox: rawInboxList,
+      );
+    } catch (_) {
+      return const BackgroundExtractionBatch(
+        rawTasks: [],
+        processedInbox: [],
+      );
+    }
+  }
+
+  static Future<bool> showNewTasksNotification(
+      List<Map<String, dynamic>> tasks) async {
+    if (!isAndroid || tasks.isEmpty) return false;
+    try {
+      final ok = await _method.invokeMethod<bool>(
+        'showNewTasksNotification',
+        {'tasks': tasks},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> showTestNotification() async {
+    if (!isAndroid) return false;
+    try {
+      final ok = await _method.invokeMethod<bool>('showTestNotification');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<int?> scheduleTestReminder({int seconds = 10}) async {
+    if (!isAndroid) return null;
+    try {
+      return await _method.invokeMethod<int>(
+        'scheduleTestReminder',
+        {'seconds': seconds},
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<int> syncDeadlineReminders({
+    required bool enabled,
+    required int leadMinutes,
+    required List<Map<String, dynamic>> tasks,
+  }) async {
+    if (!isAndroid) return 0;
+    try {
+      final count = await _method.invokeMethod<int>(
+        'syncDeadlineReminders',
+        {
+          'enabled': enabled,
+          'leadMinutes': leadMinutes,
+          'tasks': tasks,
+        },
+      );
+      return count ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static Future<int> getScheduledReminderCount() async {
+    if (!isAndroid) return 0;
+    try {
+      final count =
+          await _method.invokeMethod<int>('getScheduledReminderCount');
+      return count ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   static Future<String?> consumeSharedText() async {
     if (!isAndroid) return null;
     try {
@@ -142,12 +338,35 @@ class AndroidQqBridge {
     }
   }
 
-  static Stream<CapturedQqNotification> liveNotifications() {
+  static Stream<AndroidLiveEvent> liveEvents() {
     if (!isAndroid) return const Stream.empty();
     return _events
         .receiveBroadcastStream()
         .where((event) => event is Map)
-        .map((event) =>
-            CapturedQqNotification.fromMap(event as Map<dynamic, dynamic>));
+        .map((event) {
+      final map = event as Map<dynamic, dynamic>;
+      if (map['_eventType'] == 'bg_extracted_ready') {
+        return AndroidLiveEvent.backgroundReady();
+      }
+      return AndroidLiveEvent.notification(CapturedQqNotification.fromMap(map));
+    });
+  }
+
+  static Map<String, dynamic> _deepStringKeyMap(Map<dynamic, dynamic> input) {
+    final result = <String, dynamic>{};
+    input.forEach((key, value) {
+      result[key.toString()] = _deepConvertValue(value);
+    });
+    return result;
+  }
+
+  static dynamic _deepConvertValue(dynamic value) {
+    if (value is Map<dynamic, dynamic>) {
+      return _deepStringKeyMap(value);
+    }
+    if (value is List<dynamic>) {
+      return value.map(_deepConvertValue).toList();
+    }
+    return value;
   }
 }

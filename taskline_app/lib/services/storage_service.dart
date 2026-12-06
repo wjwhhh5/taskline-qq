@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import '../models/task_models.dart';
 import 'android_qq_bridge.dart';
@@ -27,6 +28,12 @@ class StorageService {
     return _resolvedPath!;
   }
 
+  static String _generateDeviceToken() {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(12, (_) => rng.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
   Future<AppStateSnapshot> load() async {
     final path = await _getStoragePath();
     final file = File(path);
@@ -36,17 +43,28 @@ class StorageService {
         if (raw.trim().isNotEmpty) {
           final map = jsonDecode(raw) as Map<String, dynamic>;
           var snap = AppStateSnapshot.fromJson(map);
-          if (snap.settings.aiApiKey.trim().isEmpty &&
+          var needsSave = false;
+          var updatedSettings = snap.settings;
+          if (updatedSettings.deviceAiToken.trim().length < 6) {
+            updatedSettings =
+                updatedSettings.copyWith(deviceAiToken: _generateDeviceToken());
+            needsSave = true;
+          }
+          if (updatedSettings.aiApiKey.trim().isEmpty &&
               _buildDefaultDeepSeekKey.isNotEmpty) {
+            updatedSettings = updatedSettings.copyWith(
+              enableAi: true,
+              aiBaseUrl: 'https://api.deepseek.com/v1',
+              aiModel: 'deepseek-chat',
+              aiApiKey: _buildDefaultDeepSeekKey,
+            );
+            needsSave = true;
+          }
+          if (needsSave) {
             snap = AppStateSnapshot(
               tasks: snap.tasks,
               dismissedFingerprints: snap.dismissedFingerprints,
-              settings: snap.settings.copyWith(
-                enableAi: true,
-                aiBaseUrl: 'https://api.deepseek.com/v1',
-                aiModel: 'deepseek-chat',
-                aiApiKey: _buildDefaultDeepSeekKey,
-              ),
+              settings: updatedSettings,
               lastSyncTime: snap.lastSyncTime,
               lastSyncSummary: snap.lastSyncSummary,
               capturedInbox: snap.capturedInbox,
@@ -68,13 +86,13 @@ class StorageService {
       initialTasks = [
         TodoTask(
           id: 'welcome_step_1',
-          title: '第 1 步：开启「QQ 通知使用权」自动抓取群作业',
+          title: '第 1 步：开启「QQ / 微信通知使用权」自动抓取群作业',
           summary:
-              '点击顶部「去授权」或底部「DeepSeek → 系统设置」，打开「拾务 QQ 通知监听」，并确认手机 QQ 已开启「通知显示消息内容」。',
+              '点击顶部「去授权」或底部「DeepSeek → 系统设置」，打开「拾务 QQ/微信通知监听」，并确认手机 QQ 与微信均已开启通知显示详情。',
           source: TaskSource.manual,
           chatName: '使用指南',
           chatId: 'guide',
-          sender: '拾务 QQ',
+          sender: '拾务',
           dueDate: DateTime(now.year, now.month, now.day, 22, 0),
           dueLabel: '新手引导',
           messageTime: now,
@@ -84,9 +102,9 @@ class StorageService {
         ),
         TodoTask(
           id: 'welcome_step_2',
-          title: '第 2 步：去「QQ 捕获池」点一下模拟通知或粘贴 QQ 通知',
+          title: '第 2 步：去「通知捕获池」模拟或粘贴 QQ / 微信通知',
           summary:
-              '已内置 DeepSeek 智能提炼，无需配置 Key。切换到下方「QQ 捕获池」可模拟群通知或粘贴真实 QQ 通知，体验 2 秒自动排入时间线！',
+              '切换到下方「通知捕获池」可模拟 QQ 或微信群通知，或粘贴真实通知，体验自动提炼排入时间线与截止提醒！',
           source: TaskSource.qq,
           chatName: '功能演示',
           chatId: 'demo',
@@ -103,7 +121,10 @@ class StorageService {
     } else {
       final allSeeds = buildInitialSeedTasks();
       initialTasks = Platform.isAndroid
-          ? allSeeds.where((t) => t.source == TaskSource.qq).toList()
+          ? allSeeds
+              .where((t) =>
+                  t.source == TaskSource.qq || t.source == TaskSource.wechat)
+              .toList()
           : allSeeds;
     }
 
@@ -111,15 +132,17 @@ class StorageService {
       tasks: initialTasks,
       dismissedFingerprints: <String>{},
       settings: AppSettings(
-        enableAi: Platform.isAndroid || _buildDefaultDeepSeekKey.isNotEmpty,
+        enableAi: true,
+        useCloudAi: true,
         aiBaseUrl: 'https://api.deepseek.com/v1',
         aiModel: 'deepseek-chat',
         aiApiKey: _buildDefaultDeepSeekKey,
+        deviceAiToken: _generateDeviceToken(),
       ),
       lastSyncTime: DateTime(2026, 12, 3, 18, 29),
       lastSyncSummary: Platform.isAndroid
-          ? '已预载近期 QQ 课程待办；授权 QQ 通知监听并填入 DeepSeek Key 即可实时提取新消息'
-          : '已载入 2026-12-03 首次双端验证结果（QQ 118 群 + 微信 21 非噪声群）',
+          ? '已开启免 Key 云端安全 AI；授权通知监听即可实时提取，也可在设置里联动电脑查漏补缺'
+          : '已载入近期双端待办记录',
     );
     await save(initial);
     return initial;

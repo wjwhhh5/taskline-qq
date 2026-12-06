@@ -4,6 +4,26 @@ import '../services/android_qq_bridge.dart';
 
 enum TaskSource { qq, wechat, manual }
 
+enum UiStyle { flat, liquidGlass }
+
+extension UiStyleX on UiStyle {
+  String get label {
+    switch (this) {
+      case UiStyle.flat:
+        return '扁平化';
+      case UiStyle.liquidGlass:
+        return '液态玻璃';
+    }
+  }
+
+  static UiStyle fromName(String? value) {
+    return UiStyle.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => UiStyle.flat,
+    );
+  }
+}
+
 extension TaskSourceX on TaskSource {
   String get label {
     switch (this) {
@@ -190,6 +210,7 @@ class TodoTask {
   final List<RawMessageEvidence> evidences;
   final bool extractedByAi;
   final String fingerprint;
+  final DateTime? updatedAt;
 
   const TodoTask({
     required this.id,
@@ -210,7 +231,10 @@ class TodoTask {
     this.evidences = const [],
     this.extractedByAi = false,
     required this.fingerprint,
+    this.updatedAt,
   });
+
+  DateTime get effectiveUpdatedAt => updatedAt ?? completedAt ?? messageTime;
 
   TodoTask copyWith({
     String? id,
@@ -233,6 +257,7 @@ class TodoTask {
     List<RawMessageEvidence>? evidences,
     bool? extractedByAi,
     String? fingerprint,
+    DateTime? updatedAt,
   }) {
     return TodoTask(
       id: id ?? this.id,
@@ -254,6 +279,7 @@ class TodoTask {
       evidences: evidences ?? this.evidences,
       extractedByAi: extractedByAi ?? this.extractedByAi,
       fingerprint: fingerprint ?? this.fingerprint,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -276,6 +302,7 @@ class TodoTask {
         'evidences': evidences.map((e) => e.toJson()).toList(),
         'extractedByAi': extractedByAi,
         'fingerprint': fingerprint,
+        'updatedAt': effectiveUpdatedAt.toIso8601String(),
       };
 
   factory TodoTask.fromJson(Map<String, dynamic> json) {
@@ -283,6 +310,14 @@ class TodoTask {
         .whereType<Map<String, dynamic>>()
         .map(RawMessageEvidence.fromJson)
         .toList();
+    final msgTime = DateTime.tryParse((json['messageTime'] as String?) ?? '') ??
+        DateTime.now();
+    final compAt = json['completedAt'] != null
+        ? DateTime.tryParse(json['completedAt'] as String)
+        : null;
+    final updAt = json['updatedAt'] != null
+        ? DateTime.tryParse(json['updatedAt'] as String)
+        : null;
     return TodoTask(
       id: (json['id'] as String?) ?? '',
       title: (json['title'] as String?) ?? '',
@@ -295,35 +330,45 @@ class TodoTask {
           ? DateTime.tryParse(json['dueDate'] as String)
           : null,
       dueLabel: (json['dueLabel'] as String?) ?? '待确认时间',
-      messageTime: DateTime.tryParse((json['messageTime'] as String?) ?? '') ??
-          DateTime.now(),
+      messageTime: msgTime,
       category: TaskCategoryX.fromName(json['category'] as String?),
       priority: TaskPriorityX.fromName(json['priority'] as String?),
       isCompleted: (json['isCompleted'] as bool?) ?? false,
-      completedAt: json['completedAt'] != null
-          ? DateTime.tryParse(json['completedAt'] as String)
-          : null,
+      completedAt: compAt,
       notes: (json['notes'] as String?) ?? '',
       evidences: rawEvs,
       extractedByAi: (json['extractedByAi'] as bool?) ?? false,
       fingerprint: (json['fingerprint'] as String?) ?? '',
+      updatedAt: updAt ?? compAt ?? msgTime,
     );
   }
 }
 
 class AppSettings {
+  static const String defaultCloudSyncUrl =
+      'https://taskline-cloud-sync.wjwhhh5.workers.dev';
+
   final String qqApiUrl;
   final String qqApiToken;
   final String wxCliPath;
   final int scanDays;
   final int courseLongScanDays;
   final bool enableAi;
+  final bool useCloudAi;
   final String aiBaseUrl;
   final String aiApiKey;
   final String aiModel;
   final List<String> blockedGroupKeywords;
   final bool darkMode;
+  final UiStyle uiStyle;
   final bool autoExtractOnQqNotification;
+  final bool notifyOnNewTask;
+  final bool deadlineReminderEnabled;
+  final int deadlineReminderMinutes;
+  final bool cloudSyncEnabled;
+  final String cloudSyncUrl;
+  final String cloudSyncToken;
+  final String deviceAiToken;
 
   const AppSettings({
     this.qqApiUrl = 'http://127.0.0.1:3000',
@@ -332,13 +377,41 @@ class AppSettings {
     this.scanDays = 15,
     this.courseLongScanDays = 45,
     this.enableAi = true,
+    this.useCloudAi = true,
     this.aiBaseUrl = 'https://api.deepseek.com/v1',
     this.aiApiKey = '',
     this.aiModel = 'deepseek-chat',
     this.blockedGroupKeywords = defaultBlockedKeywords,
     this.darkMode = false,
+    this.uiStyle = UiStyle.flat,
     this.autoExtractOnQqNotification = true,
+    this.notifyOnNewTask = true,
+    this.deadlineReminderEnabled = true,
+    this.deadlineReminderMinutes = 60,
+    this.cloudSyncEnabled = false,
+    this.cloudSyncUrl = defaultCloudSyncUrl,
+    this.cloudSyncToken = '',
+    this.deviceAiToken = '',
   });
+
+  bool get isCloudPaired =>
+      cloudSyncEnabled &&
+      cloudSyncUrl.trim().isNotEmpty &&
+      cloudSyncToken.trim().length >= 6;
+
+  String get effectiveCloudAiToken => cloudSyncToken.trim().length >= 6
+      ? cloudSyncToken.trim()
+      : deviceAiToken.trim();
+
+  bool get canUseCloudAi =>
+      enableAi &&
+      aiApiKey.trim().isEmpty &&
+      useCloudAi &&
+      cloudSyncUrl.trim().isNotEmpty &&
+      effectiveCloudAiToken.length >= 6;
+
+  bool get hasAiCapability =>
+      enableAi && (aiApiKey.trim().isNotEmpty || canUseCloudAi);
 
   static const List<String> defaultBlockedKeywords = [
     '校圈',
@@ -363,12 +436,21 @@ class AppSettings {
     int? scanDays,
     int? courseLongScanDays,
     bool? enableAi,
+    bool? useCloudAi,
     String? aiBaseUrl,
     String? aiApiKey,
     String? aiModel,
     List<String>? blockedGroupKeywords,
     bool? darkMode,
+    UiStyle? uiStyle,
     bool? autoExtractOnQqNotification,
+    bool? notifyOnNewTask,
+    bool? deadlineReminderEnabled,
+    int? deadlineReminderMinutes,
+    bool? cloudSyncEnabled,
+    String? cloudSyncUrl,
+    String? cloudSyncToken,
+    String? deviceAiToken,
   }) {
     return AppSettings(
       qqApiUrl: qqApiUrl ?? this.qqApiUrl,
@@ -377,13 +459,24 @@ class AppSettings {
       scanDays: scanDays ?? this.scanDays,
       courseLongScanDays: courseLongScanDays ?? this.courseLongScanDays,
       enableAi: enableAi ?? this.enableAi,
+      useCloudAi: useCloudAi ?? this.useCloudAi,
       aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
       aiApiKey: aiApiKey ?? this.aiApiKey,
       aiModel: aiModel ?? this.aiModel,
       blockedGroupKeywords: blockedGroupKeywords ?? this.blockedGroupKeywords,
       darkMode: darkMode ?? this.darkMode,
+      uiStyle: uiStyle ?? this.uiStyle,
       autoExtractOnQqNotification:
           autoExtractOnQqNotification ?? this.autoExtractOnQqNotification,
+      notifyOnNewTask: notifyOnNewTask ?? this.notifyOnNewTask,
+      deadlineReminderEnabled:
+          deadlineReminderEnabled ?? this.deadlineReminderEnabled,
+      deadlineReminderMinutes:
+          deadlineReminderMinutes ?? this.deadlineReminderMinutes,
+      cloudSyncEnabled: cloudSyncEnabled ?? this.cloudSyncEnabled,
+      cloudSyncUrl: cloudSyncUrl ?? this.cloudSyncUrl,
+      cloudSyncToken: cloudSyncToken ?? this.cloudSyncToken,
+      deviceAiToken: deviceAiToken ?? this.deviceAiToken,
     );
   }
 
@@ -394,12 +487,21 @@ class AppSettings {
         'scanDays': scanDays,
         'courseLongScanDays': courseLongScanDays,
         'enableAi': enableAi,
+        'useCloudAi': useCloudAi,
         'aiBaseUrl': aiBaseUrl,
         'aiApiKey': aiApiKey,
         'aiModel': aiModel,
         'blockedGroupKeywords': blockedGroupKeywords,
         'darkMode': darkMode,
+        'uiStyle': uiStyle.name,
         'autoExtractOnQqNotification': autoExtractOnQqNotification,
+        'notifyOnNewTask': notifyOnNewTask,
+        'deadlineReminderEnabled': deadlineReminderEnabled,
+        'deadlineReminderMinutes': deadlineReminderMinutes,
+        'cloudSyncEnabled': cloudSyncEnabled,
+        'cloudSyncUrl': cloudSyncUrl,
+        'cloudSyncToken': cloudSyncToken,
+        'deviceAiToken': deviceAiToken,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -414,14 +516,27 @@ class AppSettings {
       scanDays: (json['scanDays'] as int?) ?? 15,
       courseLongScanDays: (json['courseLongScanDays'] as int?) ?? 45,
       enableAi: (json['enableAi'] as bool?) ?? true,
+      useCloudAi: (json['useCloudAi'] as bool?) ?? true,
       aiBaseUrl:
           (json['aiBaseUrl'] as String?) ?? 'https://api.deepseek.com/v1',
       aiApiKey: (json['aiApiKey'] as String?) ?? '',
       aiModel: (json['aiModel'] as String?) ?? 'deepseek-chat',
       blockedGroupKeywords: blocked,
       darkMode: (json['darkMode'] as bool?) ?? false,
+      uiStyle: UiStyleX.fromName(json['uiStyle'] as String?),
       autoExtractOnQqNotification:
           (json['autoExtractOnQqNotification'] as bool?) ?? true,
+      notifyOnNewTask: (json['notifyOnNewTask'] as bool?) ?? true,
+      deadlineReminderEnabled:
+          (json['deadlineReminderEnabled'] as bool?) ?? true,
+      deadlineReminderMinutes:
+          (json['deadlineReminderMinutes'] as int?) ?? 60,
+      cloudSyncEnabled: (json['cloudSyncEnabled'] as bool?) ?? false,
+      cloudSyncUrl: (json['cloudSyncUrl'] as String?)?.trim().isNotEmpty == true
+          ? (json['cloudSyncUrl'] as String).trim()
+          : defaultCloudSyncUrl,
+      cloudSyncToken: (json['cloudSyncToken'] as String?) ?? '',
+      deviceAiToken: (json['deviceAiToken'] as String?) ?? '',
     );
   }
 }
