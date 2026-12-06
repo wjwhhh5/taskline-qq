@@ -133,6 +133,12 @@ SETUP_DASHBOARD_HTML = r"""<!DOCTYPE html>
     .primary { background:var(--accent); color:#fff; }
     .secondary { background:#EEF2F9; color:var(--text); border:1px solid var(--border); }
     .pair-box { background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:12px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; word-break:break-all; margin:8px 0; }
+    .pair-hero { display:flex; flex-wrap:wrap; align-items:center; gap:24px; }
+    .qr-frame { width:196px; height:196px; border-radius:16px; border:1px solid var(--border); background:#fff; padding:8px; display:grid; place-items:center; flex:0 0 auto; }
+    .qr-frame svg { width:100%; height:100%; display:block; }
+    .code-big { font-size:38px; font-weight:800; letter-spacing:0.18em; color:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; margin:6px 0; }
+    details.adv { margin-top:12px; }
+    details.adv summary { cursor:pointer; font-size:13px; color:var(--muted); font-weight:600; }
     #msg { position:fixed; right:20px; bottom:20px; background:#0F172A; color:#fff; padding:10px 16px; border-radius:10px; font-size:13px; display:none; z-index:99; }
   </style>
 </head>
@@ -153,15 +159,32 @@ SETUP_DASHBOARD_HTML = r"""<!DOCTYPE html>
     <div class="grid" id="statusCards"></div>
 
     <div class="card">
-      <h2>1. 在 iPhone 上打开（免上架 App Store）</h2>
-      <div class="sub">方式一（同 Wi-Fi 局域网直连，立即可用）：</div>
-      <div class="pair-box" id="lanLink">加载中...</div>
-      <div class="sub">方式二（公网 iOS 网页 App 配对链接，配好云端同步地址后 4G/5G 外网也能用）：</div>
-      <div class="pair-box" id="cloudLink">加载中...</div>
-      <div class="btns">
-        <button class="secondary" onclick="copyText('lanLink')">复制局域网链接</button>
-        <button class="secondary" onclick="copyText('cloudLink')">复制公网配对链接</button>
+      <h2>1. 手机 10 秒配对 iPhone（扫码 或 输入 6 位数字）</h2>
+      <div class="pair-hero">
+        <div class="qr-frame" id="qrBox"><span class="sub">生成二维码中...</span></div>
+        <div style="flex:1;min-width:240px">
+          <div class="sub" id="pairHint">用 iPhone 相机直接扫描左侧二维码，或在 Safari 打开 <strong>https://wjwhhh5.github.io/taskline-qq/</strong> 后输入下方 6 位配对码：</div>
+          <div class="code-big" id="pairCodeDisplay">------</div>
+          <div class="sub" id="pairExpire" style="margin-bottom:12px">一次性有效（10 分钟自动过期），配对完后点 Safari 底部「分享 → 添加到主屏幕」即可像原生 App 使用。</div>
+          <div class="btns">
+            <button class="primary" onclick="refreshPairCode()">刷新配对码 / 二维码</button>
+            <button class="secondary" onclick="copyText('pwaShortUrl')">复制 iPhone 网址</button>
+          </div>
+        </div>
       </div>
+      <details class="adv">
+        <summary>展开备选链接（局域网直连 / 长配对链接）</summary>
+        <div class="sub" style="margin-top:8px">iPhone 网页 App 固定入口：</div>
+        <div class="pair-box" id="pwaShortUrl">https://wjwhhh5.github.io/taskline-qq/</div>
+        <div class="sub">同 Wi-Fi 局域网直连地址：</div>
+        <div class="pair-box" id="lanLink">加载中...</div>
+        <div class="sub">一次性公网直链：</div>
+        <div class="pair-box" id="cloudLink">加载中...</div>
+        <div class="btns">
+          <button class="secondary" onclick="copyText('lanLink')">复制局域网链接</button>
+          <button class="secondary" onclick="copyText('cloudLink')">复制公网直链</button>
+        </div>
+      </details>
     </div>
 
     <div class="card">
@@ -310,12 +333,33 @@ SETUP_DASHBOARD_HTML = r"""<!DOCTYPE html>
       const j = await res.json();
       toast(j.sent > 0 ? '已发送测试提醒，请看 iPhone 锁屏！' : ('发送失败：' + (j.errors || ['请先填写并保存 Bark device_key']).join('; ')));
     }
+    async function refreshPairCode() {
+      const qrBox = document.getElementById('qrBox');
+      const codeEl = document.getElementById('pairCodeDisplay');
+      const expEl = document.getElementById('pairExpire');
+      qrBox.innerHTML = '<span class="sub">生成中...</span>';
+      try {
+        const res = await fetch('/api/setup/pair', { method: 'POST' });
+        const p = await res.json();
+        if (p.qr_svg) qrBox.innerHTML = p.qr_svg;
+        if (p.code) {
+          codeEl.textContent = p.code.slice(0, 3) + ' ' + p.code.slice(3);
+          expEl.textContent = '10 分钟内有效（一次性使用），手机配对成功后自动失效。';
+        } else {
+          codeEl.textContent = '扫码直连';
+          expEl.textContent = p.error || '当前为局域网直连模式，请直接用 iPhone 相机扫描左侧二维码。';
+        }
+      } catch (e) {
+        codeEl.textContent = '获取失败';
+        expEl.textContent = '无法生成配对码：' + e.message;
+      }
+    }
     async function copyText(id) {
       const txt = document.getElementById(id).textContent;
       await navigator.clipboard.writeText(txt);
       toast('已复制到剪贴板');
     }
-    loadSetup();
+    loadSetup().then(refreshPairCode);
   </script>
 </body>
 </html>
@@ -336,6 +380,7 @@ class TaskLineWebServer:
         on_get_setup: Optional[Callable[[], Dict[str, Any]]] = None,
         on_save_setup: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
         on_test_notify: Optional[Callable[[], Dict[str, Any]]] = None,
+        on_create_pair: Optional[Callable[[], Dict[str, Any]]] = None,
         state_lock: Optional[threading.Lock] = None,
         ios_web_dir: Optional[str] = None,
     ) -> None:
@@ -347,6 +392,7 @@ class TaskLineWebServer:
         self.on_get_setup = on_get_setup
         self.on_save_setup = on_save_setup
         self.on_test_notify = on_test_notify
+        self.on_create_pair = on_create_pair
         self.state_lock = state_lock or threading.Lock()
         self.ios_web_dir = ios_web_dir if ios_web_dir is not None else resolve_ios_web_dir()
         self._httpd: Optional[ThreadingHTTPServer] = None
@@ -502,6 +548,10 @@ class TaskLineWebServer:
                         return
                     if p == "/api/setup/test-notify":
                         res = parent.on_test_notify() if parent.on_test_notify else {"sent": 0}
+                        self._send_json(res)
+                        return
+                    if p == "/api/setup/pair":
+                        res = parent.on_create_pair() if parent.on_create_pair else {"ok": False}
                         self._send_json(res)
                         return
 

@@ -98,6 +98,12 @@ async function sha256Hex(text) {
     .join("");
 }
 
+function generateSixDigitCode() {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return String(100000 + (arr[0] % 900000));
+}
+
 async function resolveStorageKey(request, env) {
   const auth = request.headers.get("Authorization") || "";
   const url = new URL(request.url);
@@ -148,7 +154,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: "taskline-cloud-sync",
-        endpoints: ["/api/state", "/api/sync", "/api/tasks", "/api/block-group"],
+        endpoints: ["/api/pair/create", "/api/pair/claim", "/api/state", "/api/sync", "/api/tasks", "/api/block-group"],
       });
     }
 
@@ -156,9 +162,54 @@ export default {
       return jsonResponse({ error: "TASKLINE_KV binding not configured" }, 500);
     }
 
+    // One-time 6-digit pairing claim (no Bearer header required)
+    if (request.method === "POST" && path === "/api/pair/claim") {
+      const body = await request.json().catch(() => ({}));
+      const code = String(body.code || "").replace(/\D/g, "");
+      if (!/^\d{6}$/.test(code)) {
+        return jsonResponse({ error: "请输入 6 位数字配对码" }, 400);
+      }
+      const pairKey = `taskline:pair:${code}`;
+      const raw = await env.TASKLINE_KV.get(pairKey);
+      if (!raw) {
+        return jsonResponse({ error: "配对码无效或已过期，请在电脑端点击刷新配对码" }, 404);
+      }
+      await env.TASKLINE_KV.delete(pairKey);
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed.token) {
+          return jsonResponse({ error: "配对数据异常" }, 500);
+        }
+        return jsonResponse({ ok: true, token: parsed.token });
+      } catch {
+        return jsonResponse({ error: "配对数据解析失败" }, 500);
+      }
+    }
+
     const kvKey = await resolveStorageKey(request, env);
     if (!kvKey) {
       return jsonResponse({ error: "unauthorized: Bearer token (>=6 chars) required" }, 401);
+    }
+
+    // Create a 10-minute one-time 6-digit pairing code for this PC's permanent token
+    if (request.method === "POST" && path === "/api/pair/create") {
+      const auth = request.headers.get("Authorization") || "";
+      const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (!token || token.length < 6) {
+        return jsonResponse({ error: "missing valid Bearer token" }, 401);
+      }
+      let code = generateSixDigitCode();
+      for (let i = 0; i < 4; i++) {
+        const exists = await env.TASKLINE_KV.get(`taskline:pair:${code}`);
+        if (!exists) break;
+        code = generateSixDigitCode();
+      }
+      await env.TASKLINE_KV.put(
+        `taskline:pair:${code}`,
+        JSON.stringify({ token, createdAt: new Date().toISOString() }),
+        { expirationTtl: 600 }
+      );
+      return jsonResponse({ ok: true, code, expiresIn: 600 });
     }
 
     if (request.method === "GET" && path === "/api/state") {

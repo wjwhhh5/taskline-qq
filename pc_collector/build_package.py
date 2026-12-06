@@ -60,6 +60,7 @@ def main() -> int:
         "extractors.wechat_windows",
         "sync.cloud_sync",
         "sync.notifier",
+        "web_preview.qr_svg",
         "web_preview.server",
     ]
 

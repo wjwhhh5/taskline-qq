@@ -3,8 +3,11 @@
 
   const STORAGE_STATE_KEY = "taskline_ios_state_v1";
   const STORAGE_CFG_KEY = "taskline_ios_cfg_v1";
+  const DEFAULT_CLOUD_SYNC_URL = "https://taskline-cloud-sync.wjwhhh5.workers.dev";
 
   let appState = loadCachedState();
+  let pendingPairCode = null;
+  let pendingPairSyncUrl = "";
   let cfg = loadConfig();
   let activeFilter = "active";
   let searchQuery = "";
@@ -48,18 +51,25 @@
       Object.assign(def, saved);
     } catch (_) {}
 
-    // Support secure pairing link via URL hash (#sync=...&token=...) or query (?token=...)
+    // Support one-time 6-digit pairing QR (#pair=123456) or direct pairing link (#sync=...&token=...)
     const hashStr = (window.location.hash || "").replace(/^#/, "");
     const params = new URLSearchParams(hashStr || window.location.search);
     let updated = false;
-    if (params.get("sync")) {
+    let shouldCleanUrl = false;
+    if (params.get("pair")) {
+      pendingPairCode = params.get("pair").replace(/\D/g, "");
+      pendingPairSyncUrl = (params.get("sync") || "").trim().replace(/\/+$/, "");
+      shouldCleanUrl = true;
+    } else if (params.get("sync")) {
       def.mode = "cloud_http";
       def.syncUrl = params.get("sync").trim().replace(/\/+$/, "");
       updated = true;
+      shouldCleanUrl = true;
     }
     if (params.get("token")) {
       def.syncToken = params.get("token").trim();
       updated = true;
+      shouldCleanUrl = true;
     }
     if (params.get("sb_url") && params.get("sb_key")) {
       def.mode = "supabase";
@@ -67,13 +77,13 @@
       def.sbKey = params.get("sb_key").trim();
       def.sbUser = (params.get("sb_user") || "default").trim();
       updated = true;
+      shouldCleanUrl = true;
     }
     if (updated) {
       localStorage.setItem(STORAGE_CFG_KEY, JSON.stringify(def));
-      // Clean sensitive tokens from address bar immediately
-      if (window.history && window.history.replaceState) {
-        window.history.replaceState(null, "", window.location.pathname);
-      }
+    }
+    if (shouldCleanUrl && window.history && window.history.replaceState) {
+      window.history.replaceState(null, "", window.location.pathname);
     }
     return def;
   }
@@ -136,6 +146,41 @@
       }
     } catch (_) {
       sameOriginApiAvailable = false;
+    }
+  }
+
+  async function claimPairingCode(rawCode, customSyncUrl = "") {
+    const code = String(rawCode || "").replace(/\D/g, "");
+    if (code.length !== 6) {
+      showToast("请输入电脑上显示的 6 位数字配对码");
+      return false;
+    }
+    const baseUrl = (customSyncUrl || cfg.syncUrl || DEFAULT_CLOUD_SYNC_URL).replace(/\/+$/, "");
+    showToast("正在连接电脑...");
+    try {
+      const res = await fetch(`${baseUrl}/api/pair/claim`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        throw new Error(data.error || `配对失败 (${res.status})`);
+      }
+      cfg = {
+        ...cfg,
+        mode: "cloud_http",
+        syncUrl: baseUrl,
+        syncToken: data.token
+      };
+      saveConfig();
+      closeAllSheets();
+      showToast("配对成功！正在同步待办...");
+      await pullState(false);
+      return true;
+    } catch (err) {
+      showToast(err.message || "配对失败，请检查网络或刷新配对码");
+      return false;
     }
   }
 
@@ -441,16 +486,25 @@
     const root = $("timelineRoot");
     if (!filtered.length) {
       const needConfig = effectiveMode() === "local_only" && !all.length;
+      if (needConfig) {
+        root.innerHTML = `
+          <div class="pair-card">
+            <div style="font-size:34px">🔗</div>
+            <h3>输入 6 位配对码连接电脑</h3>
+            <p>在 Windows 或 Mac 上打开「拾务采集器」，直接输入电脑页面上的 6 位数字（或用 iPhone 相机扫电脑上的二维码），1 秒自动绑定 QQ 与微信待办。</p>
+            <input type="text" id="heroPairInput" class="pair-input" inputmode="numeric" maxlength="6" placeholder="000000" />
+            <div>
+              <button class="pair-submit" id="heroPairBtn" onclick="window._tlSubmitHeroPair()">立即连接电脑</button>
+            </div>
+            <button class="pair-sub-link" onclick="window._tlOpenSettings()">高级设置（自建云端 / Supabase / 局域网）</button>
+          </div>`;
+        return;
+      }
       root.innerHTML = `
         <div class="empty-state">
-          <div style="font-size:32px">${needConfig ? "📱" : "✨"}</div>
-          <h3>${needConfig ? "还没有连接电脑端或云端" : "当前分类暂无待办"}</h3>
-          <p>${
-            needConfig
-              ? "在电脑端运行「拾务采集器」后，打开电脑给你的配对链接，或点右上角 ⚙️ 填入云端地址与口令即可自动同步 QQ/微信待办。"
-              : "一切井井有条，也可以点右下角 ＋ 手动记一条。"
-          }</p>
-          ${needConfig ? '<button class="primary-btn" onclick="window._tlOpenSettings()">配置同步连接</button>' : ""}
+          <div style="font-size:32px">✨</div>
+          <h3>当前分类暂无待办</h3>
+          <p>一切井井有条，也可以点右下角 ＋ 手动记一条。</p>
         </div>`;
       return;
     }
@@ -616,6 +670,12 @@
       await pullState(true);
     });
 
+    $("quickPairBtn").addEventListener("click", async () => {
+      const code = $("quickPairCode").value;
+      const ok = await claimPairingCode(code, $("cfgSyncUrl").value.trim());
+      if (ok) $("quickPairCode").value = "";
+    });
+
     $("copyPairBtn").addEventListener("click", async () => {
       const base = window.location.origin + window.location.pathname;
       const hash = new URLSearchParams();
@@ -638,6 +698,20 @@
   window._tlBlock = (encName) => blockGroup(decodeURIComponent(encName));
   window._tlCloseSheets = closeAllSheets;
   window._tlOpenSettings = openSettings;
+  window._tlSubmitHeroPair = async () => {
+    const inp = $("heroPairInput");
+    const btn = $("heroPairBtn");
+    if (!inp) return;
+    if (btn) { btn.disabled = true; btn.textContent = "配对中..."; }
+    try {
+      await claimPairingCode(inp.value);
+    } finally {
+      if (btn && document.body.contains(btn)) {
+        btn.disabled = false;
+        btn.textContent = "立即连接电脑";
+      }
+    }
+  };
 
   async function init() {
     bindEvents();
@@ -645,6 +719,14 @@
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
     await probeSameOrigin();
+    if (pendingPairCode) {
+      const code = pendingPairCode;
+      const customUrl = pendingPairSyncUrl;
+      pendingPairCode = null;
+      pendingPairSyncUrl = "";
+      await claimPairingCode(code, customUrl);
+      return;
+    }
     render();
     await pullState(false);
     setInterval(() => pullState(false), 30000);

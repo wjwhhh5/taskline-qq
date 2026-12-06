@@ -11,6 +11,9 @@ function createMemoryKV() {
     async put(k, v) {
       store.set(k, v);
     },
+    async delete(k) {
+      store.delete(k);
+    },
   };
 }
 
@@ -115,4 +118,45 @@ test("rejects missing or short token and isolates users by token hash", async ()
   assert.equal(finalState.tasks.length, 1);
   assert.equal(finalState.tasks[0].title, "买胶带");
   assert.ok(finalState.dismissedFingerprints.includes("fp1"));
+});
+
+test("6-digit one-time pairing code create and claim", async () => {
+  const env = { TASKLINE_KV: createMemoryKV() };
+  const secretToken = "pc_secret_token_998877";
+
+  const createRes = await worker.fetch(
+    new Request("https://sync.example.com/api/pair/create", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${secretToken}` },
+    }),
+    env
+  );
+  assert.equal(createRes.status, 200);
+  const created = await createRes.json();
+  assert.match(created.code, /^\d{6}$/);
+  assert.equal(created.expiresIn, 600);
+
+  // First claim succeeds and returns permanent token
+  const claimRes = await worker.fetch(
+    new Request("https://sync.example.com/api/pair/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: `${created.code.slice(0, 3)} ${created.code.slice(3)}` }),
+    }),
+    env
+  );
+  assert.equal(claimRes.status, 200);
+  const claimed = await claimRes.json();
+  assert.equal(claimed.token, secretToken);
+
+  // Second claim with same code is rejected (strictly one-time use)
+  const reuseRes = await worker.fetch(
+    new Request("https://sync.example.com/api/pair/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: created.code }),
+    }),
+    env
+  );
+  assert.equal(reuseRes.status, 404);
 });

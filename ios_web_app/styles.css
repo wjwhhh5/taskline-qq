@@ -339,6 +339,107 @@ body {
   line-height: 1.5;
 }
 
+.pair-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 24px 20px;
+  margin-top: 14px;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+
+.pair-card h3 {
+  margin: 8px 0 6px;
+  font-size: 18px;
+}
+
+.pair-card p {
+  margin: 0 0 18px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.pair-input {
+  width: 220px;
+  max-width: 100%;
+  text-align: center;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 2px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+  margin-bottom: 14px;
+}
+
+.pair-input:focus {
+  border-color: var(--accent);
+}
+
+.pair-submit {
+  width: 220px;
+  max-width: 100%;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 14px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pair-submit:disabled {
+  opacity: 0.6;
+}
+
+.pair-sub-link {
+  display: inline-block;
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: underline;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.quick-pair-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.quick-pair-row input {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-align: center;
+}
+
+.quick-pair-row button {
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
 .fab {
   position: fixed;
   right: 20px;

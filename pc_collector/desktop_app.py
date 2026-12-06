@@ -10,9 +10,11 @@ Double-clicking the packaged executable:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import platform
+import secrets
 import signal
 import sys
 import threading
@@ -36,7 +38,10 @@ from extractors.qq_napcat import check_napcat_status  # noqa: E402
 from extractors.wechat_macos import check_wechat_macos_status  # noqa: E402
 from extractors.wechat_windows import check_windows_collector_status  # noqa: E402
 from sync.notifier import dispatch_alerts  # noqa: E402
+from web_preview.qr_svg import make_qr_svg  # noqa: E402
 from web_preview.server import DEFAULT_PUBLIC_PWA_URL, TaskLineWebServer, detect_lan_ip  # noqa: E402
+
+DEFAULT_CLOUD_SYNC_URL = "https://taskline-cloud-sync.wjwhhh5.workers.dev"
 
 
 def default_user_data_dir() -> str:
@@ -80,7 +85,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     config_path = os.path.join(data_dir, "config.json")
 
     if not os.path.isfile(config_path):
-        _save_json_atomic(config_path, DEFAULT_CONFIG)
+        initial_cfg = copy.deepcopy(DEFAULT_CONFIG)
+        auto_token = secrets.token_hex(12)
+        initial_cfg["sync"]["backend"] = "http"
+        initial_cfg["sync"]["http"]["url"] = DEFAULT_CLOUD_SYNC_URL
+        initial_cfg["sync"]["http"]["token"] = auto_token
+        initial_cfg["server"]["access_token"] = auto_token
+        _save_json_atomic(config_path, initial_cfg)
 
     cfg = load_config(config_path)
     srv_cfg = cfg.get("server") or {}
@@ -169,6 +180,80 @@ def main(argv: Optional[List[str]] = None) -> int:
     def run_manual_sync() -> Dict[str, Any]:
         return engine_holder["engine"].run_cycle(dry_run=False)
 
+    def create_pairing_payload() -> Dict[str, Any]:
+        cur_cfg = load_config(config_path)
+        sync_cfg = cur_cfg.get("sync") or {}
+        http_cfg = sync_cfg.get("http") or {}
+        backend_type = str(sync_cfg.get("backend") or "local").strip().lower()
+        cloud_url = str(http_cfg.get("url") or "").strip().rstrip("/")
+        token = str(http_cfg.get("token") or (cur_cfg.get("server") or {}).get("access_token") or "").strip()
+
+        # Cloud 6-digit pairing code mode (default & easiest for classmates)
+        if backend_type == "http" and cloud_url:
+            if len(token) < 6:
+                token = secrets.token_hex(12)
+                cur_cfg["sync"]["http"]["token"] = token
+                cur_cfg["server"]["access_token"] = token
+                _save_json_atomic(config_path, cur_cfg)
+                new_engine = CollectorEngine(cur_cfg, base_dir=data_dir)
+                engine_holder["engine"] = new_engine
+                srv = server_holder.get("server")
+                if srv is not None:
+                    srv.sync_backend = new_engine.sync_backend
+                    srv.access_token = token
+            try:
+                req = urllib.request.Request(
+                    f"{cloud_url}/api/pair/create",
+                    data=b"{}",
+                    headers={
+                        "User-Agent": "TaskLineCollector/1.0",
+                        "Authorization": f"Bearer {token}",
+                        "Content-Type": "application/json",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=12) as resp:
+                    res = json.loads(resp.read().decode("utf-8"))
+                code = str(res.get("code") or "")
+                if len(code) == 6:
+                    if cloud_url == DEFAULT_CLOUD_SYNC_URL:
+                        qr_url = f"{DEFAULT_PUBLIC_PWA_URL}#pair={code}"
+                    else:
+                        qs = urllib.parse.urlencode({"sync": cloud_url, "pair": code})
+                        qr_url = f"{DEFAULT_PUBLIC_PWA_URL}#{qs}"
+                    return {
+                        "ok": True,
+                        "mode": "cloud_code",
+                        "code": code,
+                        "expires_in": int(res.get("expiresIn") or 600),
+                        "qr_url": qr_url,
+                        "pwa_url": DEFAULT_PUBLIC_PWA_URL,
+                        "qr_svg": make_qr_svg(qr_url, scale=5, border=3),
+                    }
+            except Exception as exc:  # noqa: BLE001
+                lan_ip = detect_lan_ip()
+                lan_url = f"http://{lan_ip}:{port}" + (f"#token={urllib.parse.quote(token)}" if token else "")
+                return {
+                    "ok": False,
+                    "mode": "lan_fallback",
+                    "error": f"云端配对码获取失败（{exc}），当前可先用下方局域网二维码直连",
+                    "qr_url": lan_url,
+                    "pwa_url": DEFAULT_PUBLIC_PWA_URL,
+                    "qr_svg": make_qr_svg(lan_url, scale=5, border=3),
+                }
+
+        # Fallback: LAN / direct URL QR code
+        lan_ip = detect_lan_ip()
+        lan_url = f"http://{lan_ip}:{port}" + (f"#token={urllib.parse.quote(token)}" if token else "")
+        return {
+            "ok": True,
+            "mode": "lan_direct",
+            "code": "",
+            "qr_url": lan_url,
+            "pwa_url": DEFAULT_PUBLIC_PWA_URL,
+            "qr_svg": make_qr_svg(lan_url, scale=5, border=3),
+        }
+
     def run_test_notify() -> Dict[str, Any]:
         eng = engine_holder["engine"]
         return dispatch_alerts(
@@ -193,6 +278,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         on_get_setup=get_setup_payload,
         on_save_setup=save_setup_payload,
         on_test_notify=run_test_notify,
+        on_create_pair=create_pairing_payload,
         state_lock=engine_holder["engine"].lock,
     )
     server_holder["server"] = web_server
