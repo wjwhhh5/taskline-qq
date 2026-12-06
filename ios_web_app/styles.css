@@ -613,3 +613,194 @@ body {
   max-width: 90vw;
   text-align: center;
 }
+
+/* ==================== STYLE PICKER ==================== */
+.style-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.style-opt {
+  text-align: left;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.style-opt.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.style-opt strong {
+  display: block;
+  font-size: 13px;
+  margin-top: 7px;
+}
+
+.style-opt small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.style-mini {
+  height: 44px;
+  border-radius: 9px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.mini-flat {
+  background: #F1F5F9;
+}
+
+.mini-flat span {
+  display: block;
+  height: 12px;
+  border-radius: 4px;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+}
+
+.mini-glass {
+  background: linear-gradient(135deg, #BAE6FD 0%, #DDD6FE 52%, #99F6E4 100%);
+}
+
+.mini-glass span {
+  display: block;
+  height: 12px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+}
+
+/* ==================== FLAT MODE ==================== */
+body[data-ui-style="flat"] .task-card,
+body[data-ui-style="flat"] .pair-card,
+body[data-ui-style="flat"] .fab {
+  box-shadow: none;
+}
+
+body[data-ui-style="flat"] .app-header {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ==================== FLCLASH LIQUID GLASS MODE ==================== */
+body[data-ui-style="liquid-glass"] {
+  background: linear-gradient(145deg, #EAF2FF 0%, #F4EFFF 50%, #E6F8F5 100%);
+  background-attachment: fixed;
+  position: relative;
+}
+
+body[data-ui-style="liquid-glass"]::before,
+body[data-ui-style="liquid-glass"]::after {
+  content: "";
+  position: fixed;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: -1;
+  filter: blur(60px);
+}
+
+body[data-ui-style="liquid-glass"]::before {
+  width: 300px;
+  height: 300px;
+  top: -70px;
+  left: -60px;
+  background: radial-gradient(circle, rgba(96, 165, 250, 0.42), transparent 70%);
+}
+
+body[data-ui-style="liquid-glass"]::after {
+  width: 320px;
+  height: 320px;
+  bottom: -60px;
+  right: -70px;
+  background: radial-gradient(circle, rgba(167, 139, 250, 0.36), rgba(45, 212, 191, 0.24) 55%, transparent 72%);
+}
+
+body[data-ui-style="liquid-glass"] .app-header {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.48));
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.85);
+}
+
+body[data-ui-style="liquid-glass"] .task-card,
+body[data-ui-style="liquid-glass"] .pair-card,
+body[data-ui-style="liquid-glass"] .empty-state {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.46));
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 10px 26px rgba(15, 23, 42, 0.07);
+}
+
+body[data-ui-style="liquid-glass"] .pill,
+body[data-ui-style="liquid-glass"] .icon-btn,
+body[data-ui-style="liquid-glass"] .search-row input {
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+body[data-ui-style="liquid-glass"] .pill.active {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.92), rgba(14, 165, 233, 0.88));
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+body[data-ui-style="liquid-glass"] .sheet {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.86), rgba(248, 250, 252, 0.74));
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border-top: 1px solid rgba(255, 255, 255, 0.95);
+}
+
+body[data-ui-style="liquid-glass"] .fab {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.88), rgba(79, 70, 229, 0.86));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 12px 28px rgba(37, 99, 235, 0.34);
+}
+
+@media (prefers-color-scheme: dark) {
+  body[data-ui-style="liquid-glass"] {
+    background: linear-gradient(145deg, #070B16 0%, #10172C 50%, #0A1B27 100%);
+  }
+  body[data-ui-style="liquid-glass"] .app-header {
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.72), rgba(15, 23, 42, 0.45));
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  body[data-ui-style="liquid-glass"] .task-card,
+  body[data-ui-style="liquid-glass"] .pair-card,
+  body[data-ui-style="liquid-glass"] .empty-state {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 12px 30px rgba(0, 0, 0, 0.40);
+  }
+  body[data-ui-style="liquid-glass"] .pill,
+  body[data-ui-style="liquid-glass"] .icon-btn,
+  body[data-ui-style="liquid-glass"] .search-row input {
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.20);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  body[data-ui-style="liquid-glass"] .sheet {
+    background: linear-gradient(160deg, rgba(17, 24, 39, 0.88), rgba(15, 23, 42, 0.76));
+    border-top: 1px solid rgba(255, 255, 255, 0.22);
+  }
+}

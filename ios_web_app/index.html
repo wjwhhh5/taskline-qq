@@ -24,6 +24,7 @@
         </div>
       </div>
       <div class="header-actions">
+        <button class="icon-btn" id="styleToggleBtn" aria-label="切换界面风格" title="切换扁平化 / 液态玻璃">🫧</button>
         <button class="icon-btn" id="settingsBtn" aria-label="同步设置" title="同步与云端设置">⚙️</button>
         <button class="primary-btn" id="syncBtn">同步</button>
       </div>
@@ -89,7 +90,19 @@
   <div class="sheet-backdrop" id="settingsBackdrop">
     <div class="sheet">
       <div class="sheet-handle"></div>
-      <h2 class="sheet-title">云端与电脑同步设置</h2>
+      <h2 class="sheet-title">界面风格与同步设置</h2>
+      <div class="style-picker" id="stylePicker">
+        <button type="button" class="style-opt" data-style="flat">
+          <div class="style-mini mini-flat"><span></span><span></span></div>
+          <strong>扁平化</strong>
+          <small>极简纯色 · 利落清晰</small>
+        </button>
+        <button type="button" class="style-opt" data-style="liquid-glass">
+          <div class="style-mini mini-glass"><span></span><span></span></div>
+          <strong>液态玻璃</strong>
+          <small>FlClash 风格 · 通透光感</small>
+        </button>
+      </div>
       <div class="info-banner" id="modeBadge">当前模式检测中...</div>
 
       <div class="quick-pair-row">

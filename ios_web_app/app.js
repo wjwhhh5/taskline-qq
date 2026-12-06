@@ -3,12 +3,14 @@
 
   const STORAGE_STATE_KEY = "taskline_ios_state_v1";
   const STORAGE_CFG_KEY = "taskline_ios_cfg_v1";
+  const STORAGE_STYLE_KEY = "taskline_ios_ui_style_v1";
   const DEFAULT_CLOUD_SYNC_URL = "https://taskline-cloud-sync.wjwhhh5.workers.dev";
 
   let appState = loadCachedState();
   let pendingPairCode = null;
   let pendingPairSyncUrl = "";
   let cfg = loadConfig();
+  let uiStyle = loadUiStyle();
   let activeFilter = "active";
   let searchQuery = "";
   let sameOriginApiAvailable = false;
@@ -86,6 +88,28 @@
       window.history.replaceState(null, "", window.location.pathname);
     }
     return def;
+  }
+
+  function loadUiStyle() {
+    const saved = localStorage.getItem(STORAGE_STYLE_KEY);
+    return saved === "liquid-glass" ? "liquid-glass" : "flat";
+  }
+
+  function applyUiStyle(nextStyle, notify = false) {
+    uiStyle = nextStyle === "liquid-glass" ? "liquid-glass" : "flat";
+    localStorage.setItem(STORAGE_STYLE_KEY, uiStyle);
+    document.body.dataset.uiStyle = uiStyle;
+    const toggleBtn = $("styleToggleBtn");
+    if (toggleBtn) {
+      toggleBtn.textContent = uiStyle === "liquid-glass" ? "🫧" : "◻️";
+      toggleBtn.title = uiStyle === "liquid-glass" ? "当前：液态玻璃（点击切换扁平化）" : "当前：扁平化（点击切换液态玻璃）";
+    }
+    document.querySelectorAll(".style-opt").forEach((el) => {
+      el.classList.toggle("active", el.dataset.style === uiStyle);
+    });
+    if (notify) {
+      showToast(uiStyle === "liquid-glass" ? "已切换为液态玻璃风格" : "已切换为扁平化风格");
+    }
   }
 
   function saveConfig() {
@@ -618,6 +642,18 @@
   function bindEvents() {
     $("syncBtn").addEventListener("click", triggerSync);
     $("settingsBtn").addEventListener("click", openSettings);
+    if ($("styleToggleBtn")) {
+      $("styleToggleBtn").addEventListener("click", () => {
+        applyUiStyle(uiStyle === "liquid-glass" ? "flat" : "liquid-glass", true);
+      });
+    }
+    if ($("stylePicker")) {
+      $("stylePicker").addEventListener("click", (e) => {
+        const btn = e.target.closest(".style-opt");
+        if (!btn) return;
+        applyUiStyle(btn.dataset.style, true);
+      });
+    }
     $("addTaskFab").addEventListener("click", () => {
       $("addTaskForm").reset();
       $("addBackdrop").classList.add("open");
@@ -714,6 +750,7 @@
   };
 
   async function init() {
+    applyUiStyle(uiStyle, false);
     bindEvents();
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
