@@ -1,0 +1,19 @@
+{
+  "name": "拾务 TaskLine",
+  "short_name": "拾务",
+  "description": "QQ 与微信待办时间线 · iOS 网页应用",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F3F6FB",
+  "theme_color": "#2563EB",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

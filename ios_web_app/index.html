@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="拾务" />
+  <meta name="theme-color" content="#2563EB" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <title>拾务 TaskLine · iOS 待办时间线</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-top">
+      <div class="brand">
+        <img src="./icon.svg" alt="拾务" class="brand-icon" />
+        <div>
+          <h1>拾务 TaskLine</h1>
+          <div class="subtitle" id="statusLine">正在加载...</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" id="settingsBtn" aria-label="同步设置" title="同步与云端设置">⚙️</button>
+        <button class="primary-btn" id="syncBtn">同步</button>
+      </div>
+    </div>
+
+    <div class="search-row">
+      <input type="search" id="searchInput" placeholder="搜索待办、群名、课程或发送人..." autocomplete="off" />
+    </div>
+
+    <div class="filter-bar" id="filterBar">
+      <button class="pill active" data-filter="active">待办 <span class="badge" id="cntActive">0</span></button>
+      <button class="pill" data-filter="urgent">紧急 <span class="badge" id="cntUrgent">0</span></button>
+      <button class="pill" data-filter="qq">QQ <span class="badge" id="cntQq">0</span></button>
+      <button class="pill" data-filter="wechat">微信 <span class="badge" id="cntWechat">0</span></button>
+      <button class="pill" data-filter="done">已完成 <span class="badge" id="cntDone">0</span></button>
+    </div>
+  </header>
+
+  <main class="timeline-container" id="timelineRoot"></main>
+
+  <button class="fab" id="addTaskFab" aria-label="新建待办" title="手动添加待办">＋</button>
+
+  <!-- Task Detail Sheet -->
+  <div class="sheet-backdrop" id="detailBackdrop">
+    <div class="sheet" id="detailSheet"></div>
+  </div>
+
+  <!-- Add Task Sheet -->
+  <div class="sheet-backdrop" id="addBackdrop">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <h2 class="sheet-title">新建手动待办</h2>
+      <form id="addTaskForm" class="form-stack">
+        <label>
+          <span>待办标题</span>
+          <input type="text" id="newTitle" required maxlength="60" placeholder="例如：明天下午交操作系统实验报告" />
+        </label>
+        <label>
+          <span>截止日期与时间（可选）</span>
+          <input type="datetime-local" id="newDueDate" />
+        </label>
+        <label>
+          <span>优先级</span>
+          <select id="newPriority">
+            <option value="normal">普通</option>
+            <option value="urgent">紧急</option>
+            <option value="low">低优先级</option>
+          </select>
+        </label>
+        <label>
+          <span>补充说明（可选）</span>
+          <textarea id="newSummary" rows="3" placeholder="提交地点、群要求或备注..."></textarea>
+        </label>
+        <div class="sheet-actions">
+          <button type="button" class="btn-secondary" id="cancelAddBtn">取消</button>
+          <button type="submit" class="btn-primary">保存待办</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Cloud & Sync Settings Sheet -->
+  <div class="sheet-backdrop" id="settingsBackdrop">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <h2 class="sheet-title">云端与电脑同步设置</h2>
+      <div class="info-banner" id="modeBadge">当前模式检测中...</div>
+
+      <form id="settingsForm" class="form-stack">
+        <label>
+          <span>同步方式</span>
+          <select id="cfgMode">
+            <option value="auto">自动（同源电脑端 / 已配云端）</option>
+            <option value="cloud_http">云端 Worker / 自建同步地址（推荐外网）</option>
+            <option value="supabase">Supabase 免费云库直连</option>
+            <option value="local_only">仅本机浏览器离线使用</option>
+          </select>
+        </label>
+
+        <div id="httpFields" class="field-group">
+          <label>
+            <span>同步服务器地址（Cloudflare Worker 或电脑局域网地址）</span>
+            <input type="url" id="cfgSyncUrl" placeholder="https://taskline-sync.xxx.workers.dev 或 http://192.168.x.x:8787" />
+          </label>
+          <label>
+            <span>同步口令（Token / 密码，电脑端与手机端填同一个）</span>
+            <input type="password" id="cfgSyncToken" placeholder="输入自定义同步口令" />
+          </label>
+        </div>
+
+        <div id="supabaseFields" class="field-group hidden">
+          <label>
+            <span>Supabase Project URL</span>
+            <input type="url" id="cfgSbUrl" placeholder="https://xxxx.supabase.co" />
+          </label>
+          <label>
+            <span>Supabase API Key</span>
+            <input type="password" id="cfgSbKey" placeholder="anon / service key" />
+          </label>
+          <label>
+            <span>User ID</span>
+            <input type="text" id="cfgSbUser" placeholder="default" />
+          </label>
+        </div>
+
+        <div class="tips-box">
+          <strong>添加到 iPhone 主屏幕：</strong><br />
+          在 Safari 点击底部「分享」图标 ⬆️ → 选择「添加到主屏幕」，即可像原生 App 一样全屏打开。
+        </div>
+
+        <div class="sheet-actions">
+          <button type="button" class="btn-secondary" id="copyPairBtn">复制配对链接</button>
+          <button type="button" class="btn-secondary" id="closeSettingsBtn">取消</button>
+          <button type="submit" class="btn-primary">保存并同步</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

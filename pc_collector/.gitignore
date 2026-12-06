@@ -1,0 +1,10 @@
+# Never commit local personal configs, cursors, state files, build outputs, or logs
+config.json
+runtime/
+dist/
+build/
+__pycache__/
+*.pyc
+*.log
+*.spec
+

@@ -1,0 +1,68 @@
+{
+  "poll_interval_seconds": 180,
+  "scan_days": 15,
+  "course_long_scan_days": 45,
+  "include_private_chats": true,
+  "blocked_group_keywords": [],
+  "qq": {
+    "enabled": true,
+    "napcat_url": "http://127.0.0.1:3000",
+    "napcat_token": ""
+  },
+  "wechat_macos": {
+    "enabled": true,
+    "wx_cli_path": "~/.local/bin/wx-cli"
+  },
+  "wechat_windows": {
+    "enabled": true,
+    "mode": "auto",
+    "db_dir": "",
+    "capture_qq_toasts": true,
+    "capture_wechat_toasts": true,
+    "external_cli_cmd": ""
+  },
+  "llm": {
+    "enabled": true,
+    "base_url": "https://api.deepseek.com/v1",
+    "model": "deepseek-chat",
+    "api_key": "",
+    "redact_pii": true
+  },
+  "sync": {
+    "backend": "local",
+    "local_state_path": "runtime/taskline_state.json",
+    "supabase": {
+      "url": "",
+      "api_key": "",
+      "user_id": "default"
+    },
+    "webdav": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "http": {
+      "url": "",
+      "token": ""
+    }
+  },
+  "notify": {
+    "deadline_lead_minutes": 60,
+    "bark": {
+      "server_url": "https://api.day.app",
+      "device_key": "",
+      "group": "TaskLine",
+      "sound": "minuet",
+      "open_url": ""
+    },
+    "webhook": {
+      "url": "",
+      "token": ""
+    }
+  },
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8787,
+    "access_token": ""
+  }
+}

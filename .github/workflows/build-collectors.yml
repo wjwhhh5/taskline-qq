@@ -1,0 +1,94 @@
+name: Build & Release PC Collectors (Windows + macOS)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test-cloud-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run Cloudflare Worker unit tests
+        run: node --test cloud_worker/test/worker.test.mjs
+
+  build-collector:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: TaskLineCollector-Windows-x64
+          - os: macos-latest
+            artifact_name: TaskLineCollector-macOS-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run Python collector unit tests
+        run: python -m unittest discover -s pc_collector/tests -v
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build standalone collector package
+        run: python pc_collector/build_package.py
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: pc_collector/dist/*.zip
+          if-no-files-found: error
+
+  publish-release:
+    needs: [test-cloud-worker, build-collector]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Windows & macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release_assets/
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          fi
+          NOTES="拾务 TaskLine 跨平台采集端（Windows + macOS，免安装 Python 双击即用，支持 QQ + 微信抓取与 iOS 网页 App 双向同步）。
+
+          - **iOS 网页 App 在线地址**：https://wjwhhh5.github.io/taskline-qq/
+          - **Windows 安装包**：解压后双击 \`TaskLineCollector.exe\`（免解密直接抓桌面通知，或接解密库/NapCat）
+          - **macOS 安装包**：解压后打开 \`TaskLineCollector.app\`（支持本地 \`wx-cli\` 微信只读库 + NapCat QQ）"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release_assets/*.zip --clobber
+          else
+            gh release create "$TAG" release_assets/*.zip --title "拾务采集端 $TAG (Windows + macOS)" --notes "$NOTES"
+          fi
