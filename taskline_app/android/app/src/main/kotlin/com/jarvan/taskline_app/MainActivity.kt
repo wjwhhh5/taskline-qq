@@ -1,7 +1,6 @@
 package com.jarvan.taskline_app
 
 import android.Manifest
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -26,6 +25,7 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TaskNotificationHelper.ensureChannels(applicationContext)
+        KeepAliveForegroundService.startIfEnabled(applicationContext)
         captureSharedIntent(intent)
     }
 
@@ -77,7 +77,9 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isNotificationPermissionGranted" -> {
-                    result.success(isNotificationServiceEnabled())
+                    result.success(
+                        QqNotificationListenerService.isNotificationServiceEnabled(applicationContext)
+                    )
                 }
                 "openNotificationListenerSettings" -> {
                     try {
@@ -209,6 +211,34 @@ class MainActivity : FlutterActivity() {
                     pendingSharedText = null
                     result.success(text)
                 }
+                "isIgnoringBatteryOptimizations" -> {
+                    result.success(KeepAliveHelper.isIgnoringBatteryOptimizations(applicationContext))
+                }
+                "requestIgnoreBatteryOptimizations" -> {
+                    result.success(KeepAliveHelper.requestIgnoreBatteryOptimizations(this))
+                }
+                "isKeepAliveServiceRunning" -> {
+                    result.success(KeepAliveForegroundService.isRunning)
+                }
+                "setKeepAliveEnabled" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    KeepAliveForegroundService.setEnabledInPrefs(applicationContext, enabled)
+                    if (enabled) {
+                        KeepAliveForegroundService.startIfEnabled(applicationContext)
+                    } else {
+                        KeepAliveForegroundService.stop(applicationContext)
+                    }
+                    result.success(KeepAliveForegroundService.isRunning)
+                }
+                "requestNotificationListenerRebind" -> {
+                    result.success(QqNotificationListenerService.requestRebindSafely(applicationContext))
+                }
+                "getKeepAliveStatus" -> {
+                    result.success(KeepAliveHelper.getKeepAliveStatus(applicationContext))
+                }
+                "openOemAutoStartSettings" -> {
+                    result.success(KeepAliveHelper.openOemAutoStartSettings(this))
+                }
                 else -> result.notImplemented()
             }
         }
@@ -246,18 +276,6 @@ class MainActivity : FlutterActivity() {
             true
         } catch (_: Exception) {
             false
-        }
-    }
-
-    private fun isNotificationServiceEnabled(): Boolean {
-        val cn = ComponentName(this, QqNotificationListenerService::class.java)
-        val flat = Settings.Secure.getString(
-            contentResolver,
-            "enabled_notification_listeners"
-        ) ?: return false
-        return flat.split(":").any { item ->
-            val parsed = ComponentName.unflattenFromString(item)
-            parsed != null && parsed.packageName == cn.packageName && parsed.className == cn.className
         }
     }
 }

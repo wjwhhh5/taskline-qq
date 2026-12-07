@@ -1,10 +1,12 @@
 name = "taskline-cloud-sync"
 main = "src/index.js"
-compatibility_date = "2025-11-01"
+compatibility_date = "2026-12-06"
+workers_dev = true
 
-# Create the KV namespace once with:
-#   npx wrangler kv namespace create TASKLINE_KV
-# Then replace the placeholder id below before running `npx wrangler deploy`.
+[observability]
+enabled = true
+
 [[kv_namespaces]]
 binding = "TASKLINE_KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+# Self-hosters: replace with your own KV namespace id
+id = "7a38851feb8d4bf8a0b3d38ab70c25d6"

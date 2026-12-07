@@ -75,12 +75,13 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 10px;
     margin-bottom: 10px;
   }
+  .hero > div:first-child { flex: 1; min-width: 0; }
   .hero h1 { margin: 0; font-size: 20px; font-weight: 700; }
-  .hero p { margin: 3px 0 0; font-size: 11.6px; opacity: 0.92; }
+  .hero p { margin: 3px 0 0; font-size: 11.1px; opacity: 0.92; }
   .hero-badge {
     background: rgba(255, 255, 255, 0.18);
     border: 1px solid rgba(255, 255, 255, 0.3);
@@ -99,6 +100,7 @@
     margin-bottom: 10px;
   }
   @media (max-width: 660px) {
+    .hero { flex-wrap: wrap; }
     .action-bar { grid-template-columns: 1fr 1fr; }
     .qr-grid, .two-col { grid-template-columns: 1fr !important; }
   }
@@ -283,9 +285,9 @@
     <div class="hero">
       <div>
         <h1>拾务 TaskLine · 全平台 3 分钟上手指南</h1>
-        <p>自动整理 QQ / 微信群作业、实验与考试通知 · 支持扁平化 / 液态玻璃双风格 · 已内置免费云端 AI</p>
+        <p>安卓与 iOS 通用 · 不填 API 默认使用作者自备的 Key · 不存储用户信息，所有数据均保存在本地</p>
       </div>
-      <div class="hero-badge">Android + iPhone + Win/Mac</div>
+      <div class="hero-badge">安卓 / iOS 通用 · Win/Mac</div>
     </div>
 
     <div class="action-bar">
@@ -326,20 +328,20 @@
       </div>
     </div>
 
-    <div class="sec-title"><span class="sec-bar"></span>安卓同学：装完即用，1 分钟上手（可独立使用）</div>
+    <div class="sec-title"><span class="sec-bar"></span>安卓与 iOS 通用 · Android 端独立使用，1 分钟上手</div>
     <div class="step">
       <div class="step-num green">A</div>
       <div class="step-body">
-        <h4>下载安装 <a href="https://github.com/wjwhhh5/taskline-qq/releases/download/v1.0.0/TaskLine-Android.apk" target="_blank">TaskLine-Android.apk</a>（内置免费云端 AI，无需填 Key）</h4>
+        <h4>下载安装 <a href="https://github.com/wjwhhh5/taskline-qq/releases/download/v1.0.0/TaskLine-Android.apk" target="_blank">TaskLine-Android.apk</a>（不填 API 默认使用作者自备的 Key）</h4>
         <ul>
           <li>安装后按顶部提示开启「<strong>通知使用权</strong>」和「<strong>弹窗通知权限</strong>」，并确保手机 QQ / 微信开启通知显示详情。</li>
-          <li>之后收到群通知即可在后台自动提炼成时间线并注册<strong>截止前本地闹钟</strong>；顶部右上角图标可一键切换<strong>扁平化 / 液态玻璃</strong>风格。</li>
-          <li><strong>可选查漏补缺</strong>：如果平时也用电脑，可在「设置 → 联动电脑端」输入电脑上的 6 位配对码，自动补回免打扰群或离线漏掉的消息。</li>
+          <li><strong>内置防杀后台保活</strong>：在「设置 → 防杀后台与后台保活」开启常驻前台保活、点击「一键忽略电池优化」，支持小米 / 华为 / 荣耀 / OPPO / vivo 一键跳转自启动，重启自动重绑不漏抓。</li>
+          <li><strong>可选查漏补缺</strong>：可在「设置 → 联动电脑端」输入电脑 6 位配对码，补回免打扰群或离线漏掉的消息。</li>
         </ul>
       </div>
     </div>
 
-    <div class="sec-title"><span class="sec-bar"></span>iPhone 同学：电脑采集 + 手机 10 秒扫码配对</div>
+    <div class="sec-title"><span class="sec-bar"></span>iOS 端（iPhone / iPad）：Safari 网页 App + 电脑采集器 10 秒配对</div>
 
     <div class="step">
       <div class="step-num">1</div>
@@ -374,7 +376,7 @@
       <div class="step-num">3</div>
       <div class="step-body">
         <h4>添加到 iPhone 主屏幕，像原生 App 一样用</h4>
-        <p>配对成功后，在 Safari 点底部 <strong>「分享 ⬆️」</strong> → <strong>「添加到主屏幕」</strong>。以后直接从桌面全屏打开，右上角 <code>◻️ / 🫧</code> 可随时切换<strong>扁平化 / 液态玻璃</strong>风格，出门 4G/5G 也能和电脑双向同步。</p>
+        <p>配对成功后，在 Safari 点底部 <strong>「分享 ⬆️」</strong> → <strong>「添加到主屏幕」</strong>。以后直接从桌面全屏打开，浅色 / 深色主题自动跟随系统，出门 4G/5G 也能和电脑双向同步。</p>
       </div>
     </div>
   </div>
@@ -423,20 +425,20 @@
       </div>
     </div>
 
-    <div class="sec-title"><span class="sec-bar"></span>三、AI 智能提炼、双风格界面与开机自启</div>
+    <div class="sec-title"><span class="sec-bar"></span>三、免填 API Key 与防杀后台 / 开机自启</div>
     <div class="two-col">
       <div class="box">
-        <h4>AI 精炼提取 <span class="tag tag-green">已默认免费内置</span></h4>
+        <h4>免填 API · 到手即用 <span class="tag tag-green">默认作者 Key</span></h4>
         <ul>
-          <li><strong>开箱即用</strong>：安卓与电脑端均已默认内置免费云端 DeepSeek AI，无需自己注册或填 API Key。</li>
-          <li><strong>隐私保护</strong>：发往 AI 前在本机自动将手机号、身份证和邮箱前缀打码脱敏。</li>
-          <li>如需独享更高额度，可在设置里填自己的 DeepSeek Key；云端超额时自动回退本机规则。</li>
+          <li><strong>默认作者自备 Key</strong>：不填 API 时默认使用作者自备的 Key，装完即可使用。</li>
+          <li><strong>支持填写个人 Key</strong>：也可在设置里填入自己的 DeepSeek / OpenAI 兼容 Key；断网或超额自动回退本机规则。</li>
+          <li><strong>发前本机脱敏</strong>：文本上传 AI 前先在本机对手机号、身份证与邮箱打码。</li>
         </ul>
       </div>
       <div class="box">
-        <h4>双风格界面 &amp; 开机自启 <span class="tag tag-purple">可自由切换</span></h4>
+        <h4>防杀后台 &amp; 电脑开机自启 <span class="tag tag-purple">稳定保活</span></h4>
         <ul>
-          <li><strong>界面风格</strong>：安卓 App 与 iOS 网页 App 均支持 <strong>扁平化</strong> 与 <strong>FlClash 风格液态玻璃</strong> 一键切换（浅色/深色全适配）。</li>
+          <li><strong>Android 防杀后台</strong>：设置页提供常驻前台保活开关、一键忽略电池优化与国产 ROM 自启动快捷跳转。</li>
           <li><strong>Windows 自启</strong>：右键解压目录 <code>install_windows_startup.ps1</code> → 「使用 PowerShell 运行」。</li>
           <li><strong>macOS 自启</strong>：将 <code>TaskLineCollector.app</code> 添加到「系统设置 → 通用 → 登录项」。</li>
         </ul>
@@ -444,8 +446,8 @@
     </div>
 
     <div class="callout">
-      <strong>🔒 隐私与数据安全说明</strong>
-      <p>① <strong>个人数据严格隔离</strong>：每台电脑首次启动自动生成 24 位随机密钥，云端按 SHA-256 哈希隔离每个人的空间，同学之间绝不会互串数据；6 位配对码 10 分钟过期且用完即焚。② <strong>原始聊天不上传</strong>：闲聊与广告群在本地直接过滤，云端仅存提炼后的待办；所有安装包均不含明文 AI 密钥。</p>
+      <strong>🔒 隐私承诺：不存储用户信息，所有数据均保存在本地</strong>
+      <p>① <strong>纯本地存储，不存用户信息</strong>：无账号体系、不建立用户档案库，所有待办与设置数据均保存在你的设备本地。② <strong>多端隔离与防泄露</strong>：仅在主动开启 6 位配对码同步时按 24 位随机密钥哈希隔离空间（配对码 10 分钟过期且用完即焚）；所有安装包均不含明文 AI 密钥。</p>
     </div>
 
     <div class="sec-title"><span class="sec-bar"></span>四、常见问题速查</div>

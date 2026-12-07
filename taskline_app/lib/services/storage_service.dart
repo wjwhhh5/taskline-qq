@@ -88,7 +88,7 @@ class StorageService {
           id: 'welcome_step_1',
           title: '第 1 步：开启「QQ / 微信通知使用权」自动抓取群作业',
           summary:
-              '点击顶部「去授权」或底部「DeepSeek → 系统设置」，打开「拾务 QQ/微信通知监听」，并确认手机 QQ 与微信均已开启通知显示详情。',
+              '点击顶部「去授权」或底部「设置 → 系统设置」，打开「拾务 QQ/微信通知监听」，并确认手机 QQ 与微信均已开启通知显示详情。',
           source: TaskSource.manual,
           chatName: '使用指南',
           chatId: 'guide',

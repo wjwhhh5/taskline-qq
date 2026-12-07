@@ -1,11 +1,13 @@
 package com.jarvan.taskline_app
 
 import android.app.Notification
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONObject
@@ -167,6 +169,56 @@ class QqNotificationListenerService : NotificationListenerService() {
             "新消息"
         )
         private val recentDedup = ConcurrentHashMap<String, Long>()
+
+        fun isNotificationServiceEnabled(context: Context): Boolean {
+            return try {
+                val cn = ComponentName(context, QqNotificationListenerService::class.java)
+                val flat = Settings.Secure.getString(
+                    context.contentResolver,
+                    "enabled_notification_listeners"
+                ) ?: return false
+                flat.split(":").any { item ->
+                    val parsed = ComponentName.unflattenFromString(item)
+                    parsed != null &&
+                        parsed.packageName == cn.packageName &&
+                        parsed.className == cn.className
+                }
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        fun requestRebindSafely(context: Context): Boolean {
+            val appCtx = context.applicationContext
+            if (!isNotificationServiceEnabled(appCtx)) {
+                return false
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                return false
+            }
+            return try {
+                requestRebind(ComponentName(appCtx, QqNotificationListenerService::class.java))
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        try {
+            KeepAliveForegroundService.startIfEnabled(applicationContext)
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        try {
+            requestRebindSafely(applicationContext)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {

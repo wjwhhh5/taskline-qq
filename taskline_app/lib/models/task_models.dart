@@ -365,6 +365,7 @@ class AppSettings {
   final bool notifyOnNewTask;
   final bool deadlineReminderEnabled;
   final int deadlineReminderMinutes;
+  final bool keepAliveEnabled;
   final bool cloudSyncEnabled;
   final String cloudSyncUrl;
   final String cloudSyncToken;
@@ -388,6 +389,7 @@ class AppSettings {
     this.notifyOnNewTask = true,
     this.deadlineReminderEnabled = true,
     this.deadlineReminderMinutes = 60,
+    this.keepAliveEnabled = true,
     this.cloudSyncEnabled = false,
     this.cloudSyncUrl = defaultCloudSyncUrl,
     this.cloudSyncToken = '',
@@ -447,6 +449,7 @@ class AppSettings {
     bool? notifyOnNewTask,
     bool? deadlineReminderEnabled,
     int? deadlineReminderMinutes,
+    bool? keepAliveEnabled,
     bool? cloudSyncEnabled,
     String? cloudSyncUrl,
     String? cloudSyncToken,
@@ -473,6 +476,7 @@ class AppSettings {
           deadlineReminderEnabled ?? this.deadlineReminderEnabled,
       deadlineReminderMinutes:
           deadlineReminderMinutes ?? this.deadlineReminderMinutes,
+      keepAliveEnabled: keepAliveEnabled ?? this.keepAliveEnabled,
       cloudSyncEnabled: cloudSyncEnabled ?? this.cloudSyncEnabled,
       cloudSyncUrl: cloudSyncUrl ?? this.cloudSyncUrl,
       cloudSyncToken: cloudSyncToken ?? this.cloudSyncToken,
@@ -498,11 +502,23 @@ class AppSettings {
         'notifyOnNewTask': notifyOnNewTask,
         'deadlineReminderEnabled': deadlineReminderEnabled,
         'deadlineReminderMinutes': deadlineReminderMinutes,
+        'keepAliveEnabled': keepAliveEnabled,
         'cloudSyncEnabled': cloudSyncEnabled,
         'cloudSyncUrl': cloudSyncUrl,
         'cloudSyncToken': cloudSyncToken,
         'deviceAiToken': deviceAiToken,
       };
+
+  static bool _parseBool(dynamic value, {required bool defaultValue}) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final s = value.trim().toLowerCase();
+      if (s == 'true' || s == '1' || s == 'yes') return true;
+      if (s == 'false' || s == '0' || s == 'no') return false;
+    }
+    return defaultValue;
+  }
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     final blocked = (json['blockedGroupKeywords'] as List<dynamic>?)
@@ -515,23 +531,25 @@ class AppSettings {
       wxCliPath: (json['wxCliPath'] as String?) ?? '~/.local/bin/wx-cli',
       scanDays: (json['scanDays'] as int?) ?? 15,
       courseLongScanDays: (json['courseLongScanDays'] as int?) ?? 45,
-      enableAi: (json['enableAi'] as bool?) ?? true,
-      useCloudAi: (json['useCloudAi'] as bool?) ?? true,
+      enableAi: _parseBool(json['enableAi'], defaultValue: true),
+      useCloudAi: _parseBool(json['useCloudAi'], defaultValue: true),
       aiBaseUrl:
           (json['aiBaseUrl'] as String?) ?? 'https://api.deepseek.com/v1',
       aiApiKey: (json['aiApiKey'] as String?) ?? '',
       aiModel: (json['aiModel'] as String?) ?? 'deepseek-chat',
       blockedGroupKeywords: blocked,
-      darkMode: (json['darkMode'] as bool?) ?? false,
+      darkMode: _parseBool(json['darkMode'], defaultValue: false),
       uiStyle: UiStyleX.fromName(json['uiStyle'] as String?),
       autoExtractOnQqNotification:
-          (json['autoExtractOnQqNotification'] as bool?) ?? true,
-      notifyOnNewTask: (json['notifyOnNewTask'] as bool?) ?? true,
+          _parseBool(json['autoExtractOnQqNotification'], defaultValue: true),
+      notifyOnNewTask: _parseBool(json['notifyOnNewTask'], defaultValue: true),
       deadlineReminderEnabled:
-          (json['deadlineReminderEnabled'] as bool?) ?? true,
+          _parseBool(json['deadlineReminderEnabled'], defaultValue: true),
       deadlineReminderMinutes:
           (json['deadlineReminderMinutes'] as int?) ?? 60,
-      cloudSyncEnabled: (json['cloudSyncEnabled'] as bool?) ?? false,
+      keepAliveEnabled: _parseBool(json['keepAliveEnabled'], defaultValue: true),
+      cloudSyncEnabled:
+          _parseBool(json['cloudSyncEnabled'], defaultValue: false),
       cloudSyncUrl: (json['cloudSyncUrl'] as String?)?.trim().isNotEmpty == true
           ? (json['cloudSyncUrl'] as String).trim()
           : defaultCloudSyncUrl,

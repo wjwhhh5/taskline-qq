@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -18,6 +19,11 @@ class MobileShell extends StatefulWidget {
   final bool postNotificationPermissionGranted;
   final bool exactAlarmPermissionGranted;
   final int scheduledReminderCount;
+  final KeepAliveStatus keepAliveStatus;
+  final bool? showKeepAliveOverride;
+  final VoidCallback? onRequestIgnoreBatteryOptimizations;
+  final VoidCallback? onOpenOemAutoStartSettings;
+  final ValueChanged<bool>? onToggleKeepAlive;
   final bool extracting;
   final String extractStatus;
   final TimelineNavFilter navFilter;
@@ -60,6 +66,11 @@ class MobileShell extends StatefulWidget {
     this.postNotificationPermissionGranted = true,
     this.exactAlarmPermissionGranted = true,
     this.scheduledReminderCount = 0,
+    this.keepAliveStatus = const KeepAliveStatus(),
+    this.showKeepAliveOverride,
+    this.onRequestIgnoreBatteryOptimizations,
+    this.onOpenOemAutoStartSettings,
+    this.onToggleKeepAlive,
     required this.extracting,
     required this.extractStatus,
     required this.navFilter,
@@ -209,6 +220,9 @@ class _MobileShellState extends State<MobileShell> {
 
   int get _unprocessedInboxCount =>
       widget.inbox.where((e) => !e.processed).length;
+
+  bool get _showKeepAlive =>
+      widget.showKeepAliveOverride ?? Platform.isAndroid;
 
   @override
   Widget build(BuildContext context) {
@@ -466,7 +480,9 @@ class _MobileShellState extends State<MobileShell> {
                 unreadInboxCount: _unprocessedInboxCount,
                 settingsAlertDot: !hasAi ||
                     !widget.notificationPermissionGranted ||
-                    !widget.postNotificationPermissionGranted,
+                    !widget.postNotificationPermissionGranted ||
+                    (_showKeepAlive &&
+                        !widget.keepAliveStatus.batteryOptimizedExempt),
                 isDark: isDark,
                 onSelect: (i) {
                   setState(() => _tabIndex = i);
@@ -516,7 +532,9 @@ class _MobileShellState extends State<MobileShell> {
                       icon: Badge(
                         isLabelVisible: !hasAi ||
                             !widget.notificationPermissionGranted ||
-                            !widget.postNotificationPermissionGranted,
+                            !widget.postNotificationPermissionGranted ||
+                            (_showKeepAlive &&
+                                !widget.keepAliveStatus.batteryOptimizedExempt),
                         child: const Icon(Icons.tune_outlined),
                       ),
                       selectedIcon: const Icon(Icons.tune_rounded),
@@ -559,6 +577,16 @@ class _MobileShellState extends State<MobileShell> {
             subtitle: '后台提炼出新作业立刻弹窗，并在作业截止前自动提醒',
             actionLabel: '去允许',
             onTap: widget.onRequestPostNotificationPermission,
+          ),
+        if (_showKeepAlive && !widget.keepAliveStatus.batteryOptimizedExempt)
+          _SetupBanner(
+            uiStyle: uiStyle,
+            color: const Color(0xFF059669),
+            icon: Icons.shield_outlined,
+            title: '建议开启防杀后台，避免锁屏后通知监听被系统回收',
+            subtitle: '一键加入电池优化白名单，保障作业通知与定时提醒稳定触达',
+            actionLabel: '一键防杀',
+            onTap: widget.onRequestIgnoreBatteryOptimizations ?? () {},
           ),
         if (!hasAi)
           _SetupBanner(
@@ -1284,9 +1312,11 @@ class _MobileShellState extends State<MobileShell> {
           style: uiStyle,
           isDark: isDark,
           padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Row(
                   children: [
                     const Icon(Icons.auto_awesome_rounded,
@@ -1445,6 +1475,7 @@ class _MobileShellState extends State<MobileShell> {
                 ],
               ],
             ),
+          ),
         ),
 
         const SizedBox(height: 14),
@@ -1454,9 +1485,11 @@ class _MobileShellState extends State<MobileShell> {
           style: uiStyle,
           isDark: isDark,
           padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               Row(
                 children: [
                   const Icon(Icons.alarm_on_rounded,
@@ -1611,9 +1644,125 @@ class _MobileShellState extends State<MobileShell> {
                 ),
               ],
             ),
+          ),
         ),
 
         const SizedBox(height: 14),
+
+        if (_showKeepAlive) ...[
+          // Keep-alive & Anti-kill Card
+          AdaptiveSurface(
+            style: uiStyle,
+            isDark: isDark,
+            padding: const EdgeInsets.all(16),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                Row(
+                  children: [
+                    const Icon(Icons.shield_rounded,
+                        size: 19, color: Color(0xFF10B981)),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        '防杀后台与后台保活',
+                        style: TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    _MiniBadge(
+                      text: widget.keepAliveStatus.isReady
+                          ? '保活已就绪'
+                          : '建议完善保活',
+                      color: widget.keepAliveStatus.isReady
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFF59E0B),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '安卓国产系统容易清理后台应用导致通知监听中断。开启常驻保活、电池优化白名单与自启动后，即使切换应用或锁屏也能持续捕获群作业。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('常驻前台保活服务',
+                      style: TextStyle(fontSize: 13.5)),
+                  subtitle: Text(
+                    widget.settings.keepAliveEnabled
+                        ? (widget.keepAliveStatus.foregroundServiceRunning
+                            ? '静默常驻通知守护中，防止系统清理后台进程'
+                            : '已启用常驻保活（极低打扰静默通知）')
+                        : '已关闭，部分机型锁屏后可能回收通知监听',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  value: widget.settings.keepAliveEnabled,
+                  onChanged: (v) {
+                    if (widget.onToggleKeepAlive != null) {
+                      widget.onToggleKeepAlive!(v);
+                    } else {
+                      widget.onSaveSettings(
+                        widget.settings.copyWith(keepAliveEnabled: v),
+                      );
+                    }
+                  },
+                ),
+                const Divider(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.keepAliveStatus.batteryOptimizedExempt
+                            ? '✅ 已加入电池优化白名单（允许不受限后台运行）'
+                            : '⚠️ 未豁免电池优化，息屏后可能被系统限制后台',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonal(
+                      onPressed:
+                          widget.onRequestIgnoreBatteryOptimizations ?? () {},
+                      child: const Text('一键忽略电池优化'),
+                    ),
+                  ],
+                ),
+                const Divider(height: 20),
+                Text(
+                  '已识别机型：${widget.keepAliveStatus.oemLabel}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  widget.keepAliveStatus.oemGuide,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: widget.onOpenOemAutoStartSettings ?? () {},
+                  icon: const Icon(Icons.settings_power_rounded, size: 17),
+                  label: const Text('跳转自启动/耗电设置'),
+                ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
 
         // Android Permission & QQ Setup Guide Card
         AdaptiveSurface(

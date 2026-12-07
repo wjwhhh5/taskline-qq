@@ -24,6 +24,8 @@ data class NewTaskNotifItem(
 object TaskNotificationHelper {
     const val CHANNEL_NEW_TASKS = "taskline_new_tasks"
     const val CHANNEL_DEADLINE = "taskline_deadline_reminders"
+    const val CHANNEL_KEEP_ALIVE = "taskline_keep_alive"
+    const val KEEP_ALIVE_NOTIF_ID = 1001
 
     private val dynamicNotifId = AtomicInteger(2000)
 
@@ -67,6 +69,53 @@ object TaskNotificationHelper {
             }
             nm.createNotificationChannel(ch)
         }
+
+        if (nm.getNotificationChannel(CHANNEL_KEEP_ALIVE) == null) {
+            val ch = NotificationChannel(
+                CHANNEL_KEEP_ALIVE,
+                "后台保活常驻服务",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                description = "静默低打扰常驻通知，防止系统清理后台导致 QQ / 微信通知监听中断"
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    fun buildKeepAliveNotification(context: Context): Notification {
+        ensureChannels(context)
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        val contentIntent = PendingIntent.getActivity(context, KEEP_ALIVE_NOTIF_ID, launchIntent, piFlags)
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(context, CHANNEL_KEEP_ALIVE)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+                .setPriority(Notification.PRIORITY_MIN)
+                .setSound(null)
+        }
+
+        return builder
+            .setSmallIcon(R.drawable.ic_stat_taskline)
+            .setContentTitle("拾务后台守护运行中")
+            .setContentText("正在静默守护 QQ / 微信通知监听与截止提醒")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setShowWhen(false)
+            .setContentIntent(contentIntent)
+            .build()
     }
 
     fun canPostNotifications(context: Context): Boolean {

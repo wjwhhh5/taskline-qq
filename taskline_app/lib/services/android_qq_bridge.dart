@@ -126,6 +126,44 @@ class BackgroundExtractionBatch {
   bool get isEmpty => rawTasks.isEmpty && processedInbox.isEmpty;
 }
 
+class KeepAliveStatus {
+  final bool batteryOptimizedExempt;
+  final bool foregroundServiceRunning;
+  final bool keepAliveEnabled;
+  final bool notificationListenerGranted;
+  final String oemBrand;
+  final String oemLabel;
+  final String oemGuide;
+
+  const KeepAliveStatus({
+    this.batteryOptimizedExempt = false,
+    this.foregroundServiceRunning = false,
+    this.keepAliveEnabled = true,
+    this.notificationListenerGranted = false,
+    this.oemBrand = 'other',
+    this.oemLabel = 'Android 通用',
+    this.oemGuide = '建议在系统「应用详情 → 电池」中设为「不受限制」，并允许自启动与后台运行。',
+  });
+
+  bool get isReady =>
+      batteryOptimizedExempt &&
+      (!keepAliveEnabled || foregroundServiceRunning);
+
+  factory KeepAliveStatus.fromMap(Map<dynamic, dynamic> map) {
+    return KeepAliveStatus(
+      batteryOptimizedExempt: map['batteryOptimizedExempt'] == true,
+      foregroundServiceRunning: map['foregroundServiceRunning'] == true,
+      keepAliveEnabled: map['keepAliveEnabled'] != false,
+      notificationListenerGranted: map['notificationListenerGranted'] == true,
+      oemBrand: (map['oemBrand'] ?? 'other').toString(),
+      oemLabel: (map['oemLabel'] ?? 'Android 通用').toString(),
+      oemGuide: (map['oemGuide'] ??
+              '建议在系统「应用详情 → 电池」中设为「不受限制」，并允许自启动与后台运行。')
+          .toString(),
+    );
+  }
+}
+
 class AndroidQqBridge {
   static const MethodChannel _method =
       MethodChannel('com.jarvan.taskline/android');
@@ -335,6 +373,87 @@ class AndroidQqBridge {
       return await _method.invokeMethod<String>('consumeSharedText');
     } catch (_) {
       return null;
+    }
+  }
+
+  static Future<bool> isIgnoringBatteryOptimizations() async {
+    if (!isAndroid) return true;
+    try {
+      final ok =
+          await _method.invokeMethod<bool>('isIgnoringBatteryOptimizations');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> requestIgnoreBatteryOptimizations() async {
+    if (!isAndroid) return true;
+    try {
+      final ok =
+          await _method.invokeMethod<bool>('requestIgnoreBatteryOptimizations');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> isKeepAliveServiceRunning() async {
+    if (!isAndroid) return false;
+    try {
+      final running =
+          await _method.invokeMethod<bool>('isKeepAliveServiceRunning');
+      return running ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> setKeepAliveEnabled(bool enabled) async {
+    if (!isAndroid) return false;
+    try {
+      final running = await _method.invokeMethod<bool>(
+        'setKeepAliveEnabled',
+        {'enabled': enabled},
+      );
+      return running ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> requestNotificationListenerRebind() async {
+    if (!isAndroid) return false;
+    try {
+      final ok = await _method
+          .invokeMethod<bool>('requestNotificationListenerRebind');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<KeepAliveStatus> getKeepAliveStatus() async {
+    if (!isAndroid) {
+      return const KeepAliveStatus(batteryOptimizedExempt: true);
+    }
+    try {
+      final raw =
+          await _method.invokeMethod<Map<dynamic, dynamic>>('getKeepAliveStatus');
+      if (raw == null) return const KeepAliveStatus();
+      return KeepAliveStatus.fromMap(raw);
+    } catch (_) {
+      return const KeepAliveStatus();
+    }
+  }
+
+  static Future<bool> openOemAutoStartSettings() async {
+    if (!isAndroid) return false;
+    try {
+      final ok = await _method.invokeMethod<bool>('openOemAutoStartSettings');
+      return ok ?? false;
+    } catch (_) {
+      return false;
     }
   }
 

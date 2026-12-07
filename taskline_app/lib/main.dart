@@ -50,6 +50,7 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
   bool _androidPostNotifGranted = true;
   bool _androidExactAlarmGranted = true;
   int _scheduledReminderCount = 0;
+  KeepAliveStatus _keepAliveStatus = const KeepAliveStatus();
   StreamSubscription<AndroidLiveEvent>? _qqSub;
 
   bool _cloudSyncing = false;
@@ -122,12 +123,14 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshAndroidState() async {
+    await AndroidQqBridge.setKeepAliveEnabled(_settings.keepAliveEnabled);
     final listenerGranted =
         await AndroidQqBridge.isNotificationPermissionGranted();
     final postGranted =
         await AndroidQqBridge.isPostNotificationPermissionGranted();
     final exactAlarmGranted =
         await AndroidQqBridge.isExactAlarmPermissionGranted();
+    final keepAliveStatus = await AndroidQqBridge.getKeepAliveStatus();
 
     await _drainBackgroundResults(showSummaryToast: false);
 
@@ -144,6 +147,7 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
       _androidNotifGranted = listenerGranted;
       _androidPostNotifGranted = postGranted;
       _androidExactAlarmGranted = exactAlarmGranted;
+      _keepAliveStatus = keepAliveStatus;
       if (fresh.isNotEmpty) {
         _inbox = [...fresh.reversed, ..._inbox].take(120).toList();
       }
@@ -290,6 +294,32 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
     } else {
       _showToast('预约定时测试失败，请检查系统权限');
     }
+  }
+
+  Future<void> _requestIgnoreBatteryOptimizations() async {
+    await AndroidQqBridge.requestIgnoreBatteryOptimizations();
+    await _refreshAndroidState();
+  }
+
+  Future<void> _openOemAutoStartSettings() async {
+    final ok = await AndroidQqBridge.openOemAutoStartSettings();
+    if (!ok) {
+      _showToast('无法直接打开系统自启动设置，请在应用详情中手动允许自启动与后台运行');
+    }
+  }
+
+  Future<void> _toggleKeepAlive(bool enabled) async {
+    setState(() {
+      _settings = _settings.copyWith(keepAliveEnabled: enabled);
+    });
+    await _persist();
+    if (Platform.isAndroid) {
+      await AndroidQqBridge.setKeepAliveEnabled(enabled);
+      final status = await AndroidQqBridge.getKeepAliveStatus();
+      if (!mounted) return;
+      setState(() => _keepAliveStatus = status);
+    }
+    _showToast(enabled ? '✅ 已开启后台常驻保活服务' : '已关闭后台常驻保活服务');
   }
 
   Future<void> _handleIncomingQqNotification(
@@ -763,9 +793,15 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
   }
 
   void _updateSettings(AppSettings next) {
+    final keepAliveChanged = next.keepAliveEnabled != _settings.keepAliveEnabled;
     setState(() => _settings = next);
     _persist();
-    if (!Platform.isAndroid) {
+    if (Platform.isAndroid && keepAliveChanged) {
+      unawaited(AndroidQqBridge.setKeepAliveEnabled(next.keepAliveEnabled).then((_) async {
+        final status = await AndroidQqBridge.getKeepAliveStatus();
+        if (mounted) setState(() => _keepAliveStatus = status);
+      }));
+    } else if (!Platform.isAndroid) {
       _refreshHealth();
     }
     _showToast('设置已保存');
@@ -899,6 +935,11 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
               postNotificationPermissionGranted: _androidPostNotifGranted,
               exactAlarmPermissionGranted: _androidExactAlarmGranted,
               scheduledReminderCount: _scheduledReminderCount,
+              keepAliveStatus: _keepAliveStatus,
+              onRequestIgnoreBatteryOptimizations:
+                  _requestIgnoreBatteryOptimizations,
+              onOpenOemAutoStartSettings: _openOemAutoStartSettings,
+              onToggleKeepAlive: _toggleKeepAlive,
               extracting: _syncing,
               extractStatus: _syncProgress,
               navFilter: _navFilter,
