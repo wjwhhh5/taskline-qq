@@ -18,8 +18,9 @@ import 'widgets/surface_style.dart';
 import 'widgets/task_inspector.dart';
 import 'widgets/timeline_view.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await LiquidGlassShader.ensureLoaded();
   runApp(const TaskLineApp());
 }
 

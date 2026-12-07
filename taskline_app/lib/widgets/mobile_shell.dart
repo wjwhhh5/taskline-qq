@@ -241,7 +241,7 @@ class _MobileShellState extends State<MobileShell> {
           flexibleSpace: isGlass
               ? ClipRect(
                   child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                    filter: ImageFilter.blur(sigmaX: 3.5, sigmaY: 3.5),
                     child: Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
@@ -249,18 +249,18 @@ class _MobileShellState extends State<MobileShell> {
                           end: Alignment.bottomCenter,
                           colors: isDark
                               ? [
-                                  Colors.black.withValues(alpha: 0.24),
-                                  Colors.white.withValues(alpha: 0.03),
+                                  Colors.black.withValues(alpha: 0.16),
+                                  Colors.transparent,
                                 ]
                               : [
-                                  Colors.white.withValues(alpha: 0.34),
-                                  Colors.white.withValues(alpha: 0.10),
+                                  Colors.white.withValues(alpha: 0.18),
+                                  Colors.white.withValues(alpha: 0.03),
                                 ],
                         ),
                         border: Border(
                           bottom: BorderSide(
                             color: isDark
-                                ? Colors.white.withValues(alpha: 0.18)
+                                ? Colors.white.withValues(alpha: 0.20)
                                 : Colors.white.withValues(alpha: 0.72),
                             width: 0.9,
                           ),
@@ -327,14 +327,14 @@ class _MobileShellState extends State<MobileShell> {
                 child: ActionChip(
                   backgroundColor: isGlass
                       ? (isDark
-                          ? Colors.white.withValues(alpha: 0.07)
-                          : Colors.white.withValues(alpha: 0.26))
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : Colors.white.withValues(alpha: 0.14))
                       : null,
                   side: isGlass
                       ? BorderSide(
                           color: isDark
-                              ? Colors.white.withValues(alpha: 0.28)
-                              : Colors.white.withValues(alpha: 0.88),
+                              ? Colors.white.withValues(alpha: 0.34)
+                              : Colors.white.withValues(alpha: 0.90),
                         )
                       : null,
                   avatar: Container(
@@ -619,14 +619,14 @@ class _MobileShellState extends State<MobileShell> {
                 child: ActionChip(
                   backgroundColor: isGlass
                       ? (isDark
-                          ? Colors.white.withValues(alpha: 0.07)
-                          : Colors.white.withValues(alpha: 0.26))
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : Colors.white.withValues(alpha: 0.14))
                       : null,
                   side: isGlass
                       ? BorderSide(
                           color: isDark
-                              ? Colors.white.withValues(alpha: 0.28)
-                              : Colors.white.withValues(alpha: 0.88),
+                              ? Colors.white.withValues(alpha: 0.34)
+                              : Colors.white.withValues(alpha: 0.90),
                         )
                       : null,
                   avatar: const Icon(Icons.add_rounded, size: 15),
@@ -2302,19 +2302,19 @@ class _FilterPill extends StatelessWidget {
                             Colors.white.withValues(alpha: 0.03),
                           ]
                         : [
-                            Colors.white.withValues(alpha: 0.42),
-                            Colors.white.withValues(alpha: 0.14),
+                            Colors.white.withValues(alpha: 0.18),
+                            Colors.white.withValues(alpha: 0.04),
                           ]),
               ),
               border: Border.all(
                 color: selected
                     ? (isDark
-                        ? c.withValues(alpha: 0.65)
-                        : Colors.white.withValues(alpha: 0.92))
+                        ? c.withValues(alpha: 0.72)
+                        : Colors.white.withValues(alpha: 0.96))
                     : (isDark
-                        ? Colors.white.withValues(alpha: 0.24)
-                        : Colors.white.withValues(alpha: 0.80)),
-                width: 1.1,
+                        ? Colors.white.withValues(alpha: 0.30)
+                        : Colors.white.withValues(alpha: 0.88)),
+                width: 1.2,
               ),
             ),
             child: Center(
