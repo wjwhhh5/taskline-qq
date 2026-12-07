@@ -60,7 +60,7 @@ object BackgroundTaskExtractor {
         val canCallCloud = stateSnapshot.useCloudAi &&
             stateSnapshot.cloudSyncUrl.isNotBlank() &&
             stateSnapshot.cloudAiToken.length >= 6
-        if (!stateSnapshot.autoExtract || (!canCallDirect && !canCallCloud)) {
+        if (!stateSnapshot.autoExtract) {
             return
         }
 
@@ -101,69 +101,229 @@ object BackgroundTaskExtractor {
             return
         }
 
+        if (!canCallDirect && !canCallCloud) {
+            val fallbackTasks = extractFallbackByRules(stateSnapshot, actionable)
+            if (fallbackTasks.isNotEmpty()) {
+                persistAndNotifyBackgroundTasks(
+                    context = context,
+                    stateSnapshot = stateSnapshot,
+                    actionable = actionable,
+                    newTasks = fallbackTasks,
+                    resultNote = "后台规则新增 ${fallbackTasks.size} 条"
+                )
+            } else {
+                QqNotificationBridge.requeueForRetry(context, actionable)
+            }
+            return
+        }
+
         try {
             val newTasks = callDeepSeek(stateSnapshot, actionable)
 
             val resultNote = if (newTasks.isNotEmpty()) {
-                "后台 DeepSeek 新增 ${newTasks.size} 条"
+                "后台 AI 新增 ${newTasks.size} 条"
             } else {
-                "后台 DeepSeek 判定无待办"
+                "后台 AI 判定无待办"
+            }
+            persistAndNotifyBackgroundTasks(context, stateSnapshot, actionable, newTasks, resultNote)
+        } catch (_: Throwable) {
+            // Cloud AI or network unavailable (e.g., offline / workers.dev blocked):
+            // try fast local rule fallback so standalone Android still extracts & notifies immediately!
+            val fallbackTasks = extractFallbackByRules(stateSnapshot, actionable)
+            if (fallbackTasks.isNotEmpty()) {
+                persistAndNotifyBackgroundTasks(
+                    context = context,
+                    stateSnapshot = stateSnapshot,
+                    actionable = actionable,
+                    newTasks = fallbackTasks,
+                    resultNote = "后台规则兜底新增 ${fallbackTasks.size} 条"
+                )
+            } else {
+                // Keep in queue so Flutter UI can retry when opened or network recovers
+                QqNotificationBridge.requeueForRetry(context, actionable)
+            }
+        }
+    }
+
+    private fun persistAndNotifyBackgroundTasks(
+        context: Context,
+        stateSnapshot: LocalStateSnapshot,
+        actionable: List<Map<String, Any>>,
+        newTasks: List<ExtractedTaskBundle>,
+        resultNote: String
+    ) {
+        val processedInbox = actionable.map { item ->
+            JSONObject(item).apply {
+                put("processed", true)
+                put("extractResultNote", resultNote)
+            }
+        }
+        appendJsonl(context, BG_INBOX_FILE, processedInbox)
+
+        if (newTasks.isNotEmpty()) {
+            appendJsonl(context, BG_TASKS_FILE, newTasks.map { it.taskJson })
+
+            if (stateSnapshot.notifyOnNewTask) {
+                TaskNotificationHelper.showNewTasksNotification(
+                    context = context,
+                    tasks = newTasks.map {
+                        NewTaskNotifItem(
+                            id = it.id,
+                            title = it.title,
+                            summary = it.summary,
+                            dueLabel = it.dueLabel,
+                            chatName = it.chatName
+                        )
+                    }
+                )
             }
 
-            val processedInbox = actionable.map { item ->
-                JSONObject(item).apply {
-                    put("processed", true)
-                    put("extractResultNote", resultNote)
-                }
-            }
-            appendJsonl(context, BG_INBOX_FILE, processedInbox)
-
-            if (newTasks.isNotEmpty()) {
-                appendJsonl(context, BG_TASKS_FILE, newTasks.map { it.taskJson })
-
-                if (stateSnapshot.notifyOnNewTask) {
-                    TaskNotificationHelper.showNewTasksNotification(
-                        context = context,
-                        tasks = newTasks.map {
-                            NewTaskNotifItem(
-                                id = it.id,
-                                title = it.title,
-                                summary = it.summary,
-                                dueLabel = it.dueLabel,
-                                chatName = it.chatName
-                            )
-                        }
+            if (stateSnapshot.deadlineReminderEnabled) {
+                val reminderSpecs = newTasks.mapNotNull { t ->
+                    val dueMs = DeadlineReminderScheduler.parseIsoToMillis(t.dueDateIso)
+                        ?: return@mapNotNull null
+                    ReminderTaskSpec(
+                        taskId = t.id,
+                        title = t.title,
+                        summary = t.summary,
+                        dueLabel = t.dueLabel,
+                        chatName = t.chatName,
+                        dueMillis = dueMs
                     )
                 }
+                if (reminderSpecs.isNotEmpty()) {
+                    DeadlineReminderScheduler.scheduleAdditionalTasks(
+                        context = context,
+                        tasks = reminderSpecs,
+                        leadMinutes = stateSnapshot.deadlineReminderMinutes
+                    )
+                }
+            }
+        }
 
-                if (stateSnapshot.deadlineReminderEnabled) {
-                    val reminderSpecs = newTasks.mapNotNull { t ->
-                        val dueMs = DeadlineReminderScheduler.parseIsoToMillis(t.dueDateIso)
-                            ?: return@mapNotNull null
-                        ReminderTaskSpec(
-                            taskId = t.id,
-                            title = t.title,
-                            summary = t.summary,
-                            dueLabel = t.dueLabel,
-                            chatName = t.chatName,
-                            dueMillis = dueMs
-                        )
-                    }
-                    if (reminderSpecs.isNotEmpty()) {
-                        DeadlineReminderScheduler.scheduleAdditionalTasks(
-                            context = context,
-                            tasks = reminderSpecs,
-                            leadMinutes = stateSnapshot.deadlineReminderMinutes
-                        )
-                    }
+        QqNotificationBridge.notifyBackgroundResultsReady()
+    }
+
+    private fun extractFallbackByRules(
+        snap: LocalStateSnapshot,
+        notifications: List<Map<String, Any>>
+    ): List<ExtractedTaskBundle> {
+        val actionKeywords = listOf(
+            "作业", "截止", "提交", "ddl", "DDL", "考试", "实验", "报告",
+            "报名", "填写", "收集", "表格", "答辩", "汇报", "上传", "缴费",
+            "准考证", "四六级", "取件", "快递", "面试", "开会", "签到", "打卡", "通知"
+        )
+        val deadlineRegex = Regex(
+            """(今天|今晚|明天|明晚|后天|本周|这周|下周|周[一二三四五六日天]|截止|之前|前交|\d{1,2}月\d{1,2}[日号]?|\d{1,2}[:：]\d{2}|务必|记得|尽快|不要忘)"""
+        )
+        val fullIsoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US)
+        val dueIsoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
+        val nowMs = System.currentTimeMillis()
+        val out = mutableListOf<ExtractedTaskBundle>()
+
+        for (n in notifications) {
+            val content = (n["content"] ?: "").toString().trim()
+            if (content.length < 4) continue
+            val isAtAll = n["isAtAll"] == true
+            val hasAction = actionKeywords.any { content.contains(it) }
+            val hasDeadline = deadlineRegex.containsMatchIn(content)
+            if (!hasAction || (!isAtAll && !hasDeadline)) continue
+
+            val src = resolveSource(n)
+            val platform = if (src == "wechat") "微信" else "QQ"
+            val chat = (n["chatName"] ?: "${platform}消息").toString()
+            val sender = (n["sender"] ?: chat).toString().ifBlank { chat }
+            val ts = (n["timestampMs"] as? Number)?.toLong() ?: nowMs
+
+            val cleanedTitle = content
+                .replace(Regex("""\[[^\]]+\]"""), "")
+                .replace("@全体成员", "")
+                .replace("@所有人", "")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .let { if (it.length > 26) it.substring(0, 26) + "…" else it }
+            if (cleanedTitle.isEmpty()) continue
+
+            val msgFp = buildCandidateFingerprint(src, chat, ts, content)
+            val fp = "rule:$msgFp"
+            if (snap.dismissedFingerprints.contains(fp) || snap.existingFingerprints.contains(fp)) {
+                continue
+            }
+
+            val cal = Calendar.getInstance().apply { timeInMillis = ts }
+            var dueDateIso: String? = null
+            var dueLabel = "待确认时间"
+            var priority = "normal"
+            when {
+                content.contains("今天") || content.contains("今晚") -> {
+                    cal.set(Calendar.HOUR_OF_DAY, 21)
+                    cal.set(Calendar.MINUTE, 0)
+                    dueDateIso = dueIsoFmt.format(cal.time)
+                    dueLabel = "今天 21:00"
+                    priority = "urgent"
+                }
+                content.contains("明天") || content.contains("明晚") -> {
+                    cal.add(Calendar.DAY_OF_YEAR, 1)
+                    cal.set(Calendar.HOUR_OF_DAY, 20)
+                    cal.set(Calendar.MINUTE, 0)
+                    dueDateIso = dueIsoFmt.format(cal.time)
+                    dueLabel = "明天 20:00"
+                    priority = "urgent"
+                }
+                content.contains("后天") -> {
+                    cal.add(Calendar.DAY_OF_YEAR, 2)
+                    cal.set(Calendar.HOUR_OF_DAY, 20)
+                    cal.set(Calendar.MINUTE, 0)
+                    dueDateIso = dueIsoFmt.format(cal.time)
+                    dueLabel = "后天 20:00"
                 }
             }
 
-            QqNotificationBridge.notifyBackgroundResultsReady()
-        } catch (_: Throwable) {
-            // Network error / offline: put actionable items back into queue so nothing is lost
-            QqNotificationBridge.requeueForRetry(context, actionable)
+            val evidences = JSONArray().put(
+                JSONObject().apply {
+                    put("source", src)
+                    put("chatName", chat)
+                    put("chatId", chat)
+                    put("sender", sender)
+                    put("timestamp", fullIsoFmt.format(Date(ts)))
+                    put("content", content)
+                }
+            )
+            val taskId = "rule_bg_${nowMs}_${out.size}"
+            val summary = if (content.length > 120) content.substring(0, 120) + "…" else content
+            val taskJson = JSONObject().apply {
+                put("id", taskId)
+                put("title", cleanedTitle)
+                put("summary", summary)
+                put("source", src)
+                put("chatName", chat)
+                put("chatId", chat)
+                put("sender", sender)
+                if (dueDateIso != null) put("dueDate", dueDateIso) else put("dueDate", JSONObject.NULL)
+                put("dueLabel", dueLabel)
+                put("messageTime", fullIsoFmt.format(Date(ts)))
+                put("category", if (content.contains("实验")) "lab" else if (content.contains("考试")) "exam" else "homework")
+                put("priority", priority)
+                put("isCompleted", false)
+                put("completedAt", JSONObject.NULL)
+                put("notes", "")
+                put("evidences", evidences)
+                put("extractedByAi", false)
+                put("fingerprint", fp)
+            }
+            out.add(
+                ExtractedTaskBundle(
+                    id = taskId,
+                    title = cleanedTitle,
+                    summary = summary,
+                    dueDateIso = dueDateIso,
+                    dueLabel = dueLabel,
+                    chatName = chat,
+                    taskJson = taskJson
+                )
+            )
         }
+        return out
     }
 
     private fun callDeepSeek(
@@ -278,8 +438,8 @@ ${msgArray}
 
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 20_000
-            readTimeout = 45_000
+            connectTimeout = if (useCloudProxy) 10_000 else 18_000
+            readTimeout = if (useCloudProxy) 25_000 else 40_000
             doOutput = true
             setRequestProperty("User-Agent", "TaskLineApp/1.0")
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")

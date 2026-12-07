@@ -126,6 +126,9 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
     await AndroidQqBridge.setKeepAliveEnabled(_settings.keepAliveEnabled);
     final listenerGranted =
         await AndroidQqBridge.isNotificationPermissionGranted();
+    if (listenerGranted) {
+      await AndroidQqBridge.requestNotificationListenerRebind();
+    }
     final postGranted =
         await AndroidQqBridge.isPostNotificationPermissionGranted();
     final exactAlarmGranted =
@@ -939,6 +942,8 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
               onRequestIgnoreBatteryOptimizations:
                   _requestIgnoreBatteryOptimizations,
               onOpenOemAutoStartSettings: _openOemAutoStartSettings,
+              onOpenAppDetailsSettings: () =>
+                  AndroidQqBridge.openAppDetailsSettings(),
               onToggleKeepAlive: _toggleKeepAlive,
               extracting: _syncing,
               extractStatus: _syncProgress,

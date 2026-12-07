@@ -23,6 +23,7 @@ class MobileShell extends StatefulWidget {
   final bool? showKeepAliveOverride;
   final VoidCallback? onRequestIgnoreBatteryOptimizations;
   final VoidCallback? onOpenOemAutoStartSettings;
+  final VoidCallback? onOpenAppDetailsSettings;
   final ValueChanged<bool>? onToggleKeepAlive;
   final bool extracting;
   final String extractStatus;
@@ -70,6 +71,7 @@ class MobileShell extends StatefulWidget {
     this.showKeepAliveOverride,
     this.onRequestIgnoreBatteryOptimizations,
     this.onOpenOemAutoStartSettings,
+    this.onOpenAppDetailsSettings,
     this.onToggleKeepAlive,
     required this.extracting,
     required this.extractStatus,
@@ -370,7 +372,7 @@ class _MobileShellState extends State<MobileShell> {
                     if (widget.notificationPermissionGranted) {
                       setState(() => _tabIndex = 1);
                     } else {
-                      widget.onOpenPermissionSettings();
+                      _handleOpenNotificationPermission(context);
                     }
                   },
                 ),
@@ -564,9 +566,11 @@ class _MobileShellState extends State<MobileShell> {
             color: const Color(0xFF1677FF),
             icon: Icons.notifications_active_rounded,
             title: '开启「通知使用权」自动抓取 QQ / 微信群通知',
-            subtitle: '只读取状态栏文本，不登录账号、不碰聊天库',
+            subtitle: _shouldShowRestrictedGuide
+                ? '如遇「受限设置 / Restricted settings」点此 10 秒解锁，不登号不碰聊天库'
+                : '只读取状态栏文本，不登录账号、不碰聊天库',
             actionLabel: '去开启',
-            onTap: widget.onOpenPermissionSettings,
+            onTap: () => _handleOpenNotificationPermission(context),
           ),
         if (!widget.postNotificationPermissionGranted)
           _SetupBanner(
@@ -1796,18 +1800,48 @@ class _MobileShellState extends State<MobileShell> {
                       ),
                     ),
                     FilledButton.tonal(
-                      onPressed: widget.onOpenPermissionSettings,
+                      onPressed: widget.notificationPermissionGranted
+                          ? widget.onOpenPermissionSettings
+                          : () => _handleOpenNotificationPermission(context),
                       child: const Text('系统设置'),
                     ),
                   ],
                 ),
+                if (_showKeepAlive) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _showRestrictedSettingsGuideSheet(context),
+                        icon: const Icon(Icons.lock_open_rounded, size: 16),
+                        label: const Text(
+                          '遇到「受限设置」点此解锁',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _openAppDetailsSettings,
+                        icon: const Icon(Icons.app_settings_alt_outlined,
+                            size: 16),
+                        label: const Text(
+                          '直接打开应用信息',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const Divider(height: 22),
                 Text(
-                  '为保证 QQ 和微信课程群通知不被漏掉，建议确认以下 4 项：\n'
-                  '1. 手机 QQ → 设置 → 消息通知 → 打开「通知显示消息内容」；\n'
-                  '2. 手机微信 → 我 → 设置 → 新消息通知 → 打开「通知显示消息详情」；\n'
-                  '3. 核心班级/教务群取消免打扰（普通免打扰群发 @全体成员 / @所有人 也会被捕获）；\n'
-                  '4. 在系统「耗电/电池管理」中将「拾务」设为允许后台运行与自启动。',
+                  '为保证 QQ 和微信课程群通知不被漏掉，建议确认以下 5 项：\n'
+                  '1. Android 13+ 直接下载安装包若遇「受限设置 / Restricted settings」，点上方「直接打开应用信息」→ 右上角 ⋮（或页面底部）→「允许受限设置」，再回「通知使用权」开启；\n'
+                  '2. 手机 QQ → 设置 → 消息通知 → 打开「通知显示消息内容」；\n'
+                  '3. 手机微信 → 我 → 设置 → 新消息通知 → 打开「通知显示消息详情」；\n'
+                  '4. 核心班级/教务群取消免打扰（普通免打扰群发 @全体成员 / @所有人 也会被捕获）；\n'
+                  '5. 在系统「耗电/电池管理」中将「拾务」设为允许后台运行与自启动。',
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.55,
@@ -1945,6 +1979,137 @@ class _MobileShellState extends State<MobileShell> {
     } finally {
       if (mounted) setState(() => _testingApi = false);
     }
+  }
+
+  bool get _shouldShowRestrictedGuide =>
+      !widget.notificationPermissionGranted &&
+      (widget.keepAliveStatus.likelyRestrictedSideload ||
+          widget.keepAliveStatus.androidSdkInt >= 33);
+
+  void _openAppDetailsSettings() {
+    if (widget.onOpenAppDetailsSettings != null) {
+      widget.onOpenAppDetailsSettings!();
+    } else {
+      AndroidQqBridge.openAppDetailsSettings();
+    }
+  }
+
+  void _handleOpenNotificationPermission(BuildContext context) {
+    if (_shouldShowRestrictedGuide) {
+      _showRestrictedSettingsGuideSheet(context);
+    } else {
+      widget.onOpenPermissionSettings();
+    }
+  }
+
+  void _showRestrictedSettingsGuideSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final isDark = theme.brightness == Brightness.dark;
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.lock_open_rounded,
+                        size: 21, color: Color(0xFF1677FF)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '解除「受限设置」并开启通知使用权',
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B)
+                        .withValues(alpha: isDark ? 0.16 : 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    'Android 13+ 系统会自动限制浏览器 / 微信 / QQ 直接下载安装的 APK 开启「通知使用权」（与电脑 adb 刷入不同）。这是安卓系统安全规则，按以下 3 步 10 秒即可永久解除：',
+                    style: TextStyle(
+                      fontSize: 12.2,
+                      height: 1.48,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _RestrictedStepRow(
+                  index: '1',
+                  title: '先点一次灰色开关（触发解锁入口）',
+                  detail:
+                      '点下方「打开通知使用权」→ 找到「拾务」→ 点一次灰色开关（弹出“受限设置 / Restricted settings”提示后点确定返回即可）。',
+                ),
+                const SizedBox(height: 10),
+                _RestrictedStepRow(
+                  index: '2',
+                  title: '在「应用信息」中允许受限设置',
+                  detail:
+                      '点下方「直接打开应用信息」→ 点击右上角「⋮」菜单（部分 Android 15/16 机型在页面最底部）→ 点「允许受限设置 / Allow restricted settings」并验证指纹或锁屏密码。',
+                ),
+                const SizedBox(height: 10),
+                _RestrictedStepRow(
+                  index: '3',
+                  title: '返回开启「拾务」开关',
+                  detail:
+                      '再次点下方「打开通知使用权」→ 此时「拾务」开关已可正常打开，允许后返回即可自动监听 QQ / 微信通知。',
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: widget.onOpenPermissionSettings,
+                    icon: const Icon(Icons.notifications_active_rounded,
+                        size: 18),
+                    label: const Text('第 1 / 3 步：打开通知使用权'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    onPressed: _openAppDetailsSettings,
+                    icon: const Icon(Icons.app_settings_alt_rounded, size: 18),
+                    label: const Text('第 2 步：直接打开「应用信息」'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Center(
+                  child: TextButton(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      widget.onRefreshPermission();
+                    },
+                    child: const Text('我已开启，刷新授权状态'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _openPasteQqDialog(BuildContext context) {
@@ -2519,6 +2684,70 @@ class _MiniBadge extends StatelessWidget {
           color: color,
         ),
       ),
+    );
+  }
+}
+
+class _RestrictedStepRow extends StatelessWidget {
+  final String index;
+  final String title;
+  final String detail;
+
+  const _RestrictedStepRow({
+    required this.index,
+    required this.title,
+    required this.detail,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 22,
+          height: 22,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primary,
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            index,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                detail,
+                style: TextStyle(
+                  fontSize: 12.2,
+                  height: 1.45,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

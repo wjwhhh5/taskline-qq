@@ -217,6 +217,43 @@ object KeepAliveHelper {
         return false
     }
 
+    fun openAppDetailsSettings(context: Context): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isLikelyRestrictedSideload(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val installer = try {
+            context.packageManager
+                .getInstallSourceInfo(context.packageName)
+                .installingPackageName
+        } catch (_: Throwable) {
+            null
+        }
+        // ADB / shell installs are not flagged by Android Restricted Settings
+        if (installer == null || installer == "com.android.shell") return false
+        val trustedStores = setOf(
+            "com.android.vending",
+            "com.xiaomi.market",
+            "com.huawei.appmarket",
+            "com.hihonor.appmarket",
+            "com.heytap.market",
+            "com.oppo.market",
+            "com.bbk.appstore",
+            "com.sec.android.app.samsungapps"
+        )
+        return installer !in trustedStores
+    }
+
     fun getKeepAliveStatus(context: Context): Map<String, Any> {
         val brand = detectOemBrand()
         return mapOf(
@@ -225,6 +262,8 @@ object KeepAliveHelper {
             "keepAliveEnabled" to KeepAliveForegroundService.isEnabledInPrefs(context),
             "notificationListenerGranted" to
                 QqNotificationListenerService.isNotificationServiceEnabled(context),
+            "likelyRestrictedSideload" to isLikelyRestrictedSideload(context),
+            "androidSdkInt" to Build.VERSION.SDK_INT,
             "oemBrand" to brand,
             "oemLabel" to oemDisplayLabel(brand),
             "oemGuide" to oemGuideText(brand)

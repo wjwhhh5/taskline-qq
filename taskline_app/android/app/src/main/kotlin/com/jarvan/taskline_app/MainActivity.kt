@@ -239,6 +239,9 @@ class MainActivity : FlutterActivity() {
                 "openOemAutoStartSettings" -> {
                     result.success(KeepAliveHelper.openOemAutoStartSettings(this))
                 }
+                "openAppDetailsSettings" -> {
+                    result.success(KeepAliveHelper.openAppDetailsSettings(this))
+                }
                 else -> result.notImplemented()
             }
         }

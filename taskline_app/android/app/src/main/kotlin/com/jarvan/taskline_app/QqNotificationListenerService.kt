@@ -170,6 +170,9 @@ class QqNotificationListenerService : NotificationListenerService() {
         )
         private val recentDedup = ConcurrentHashMap<String, Long>()
 
+        @Volatile
+        var isListenerConnected: Boolean = false
+
         fun isNotificationServiceEnabled(context: Context): Boolean {
             return try {
                 val cn = ComponentName(context, QqNotificationListenerService::class.java)
@@ -193,6 +196,9 @@ class QqNotificationListenerService : NotificationListenerService() {
             if (!isNotificationServiceEnabled(appCtx)) {
                 return false
             }
+            if (isListenerConnected) {
+                return true
+            }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
                 return false
             }
@@ -207,6 +213,7 @@ class QqNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        isListenerConnected = true
         try {
             KeepAliveForegroundService.startIfEnabled(applicationContext)
         } catch (_: Throwable) {
@@ -214,6 +221,7 @@ class QqNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        isListenerConnected = false
         super.onListenerDisconnected()
         try {
             requestRebindSafely(applicationContext)

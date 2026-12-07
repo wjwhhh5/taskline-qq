@@ -131,6 +131,8 @@ class KeepAliveStatus {
   final bool foregroundServiceRunning;
   final bool keepAliveEnabled;
   final bool notificationListenerGranted;
+  final bool likelyRestrictedSideload;
+  final int androidSdkInt;
   final String oemBrand;
   final String oemLabel;
   final String oemGuide;
@@ -140,6 +142,8 @@ class KeepAliveStatus {
     this.foregroundServiceRunning = false,
     this.keepAliveEnabled = true,
     this.notificationListenerGranted = false,
+    this.likelyRestrictedSideload = false,
+    this.androidSdkInt = 0,
     this.oemBrand = 'other',
     this.oemLabel = 'Android 通用',
     this.oemGuide = '建议在系统「应用详情 → 电池」中设为「不受限制」，并允许自启动与后台运行。',
@@ -155,6 +159,8 @@ class KeepAliveStatus {
       foregroundServiceRunning: map['foregroundServiceRunning'] == true,
       keepAliveEnabled: map['keepAliveEnabled'] != false,
       notificationListenerGranted: map['notificationListenerGranted'] == true,
+      likelyRestrictedSideload: map['likelyRestrictedSideload'] == true,
+      androidSdkInt: (map['androidSdkInt'] as num?)?.toInt() ?? 0,
       oemBrand: (map['oemBrand'] ?? 'other').toString(),
       oemLabel: (map['oemLabel'] ?? 'Android 通用').toString(),
       oemGuide: (map['oemGuide'] ??
@@ -451,6 +457,16 @@ class AndroidQqBridge {
     if (!isAndroid) return false;
     try {
       final ok = await _method.invokeMethod<bool>('openOemAutoStartSettings');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> openAppDetailsSettings() async {
+    if (!isAndroid) return false;
+    try {
+      final ok = await _method.invokeMethod<bool>('openAppDetailsSettings');
       return ok ?? false;
     } catch (_) {
       return false;

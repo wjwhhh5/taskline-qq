@@ -13,6 +13,8 @@ Widget _buildTestShell({
   bool postNotificationPermissionGranted = true,
   VoidCallback? onRequestIgnoreBatteryOptimizations,
   VoidCallback? onOpenOemAutoStartSettings,
+  VoidCallback? onOpenAppDetailsSettings,
+  VoidCallback? onOpenPermissionSettings,
   ValueChanged<bool>? onToggleKeepAlive,
   ValueChanged<AppSettings>? onSaveSettings,
 }) {
@@ -27,6 +29,7 @@ Widget _buildTestShell({
       showKeepAliveOverride: showKeepAliveOverride,
       onRequestIgnoreBatteryOptimizations: onRequestIgnoreBatteryOptimizations,
       onOpenOemAutoStartSettings: onOpenOemAutoStartSettings,
+      onOpenAppDetailsSettings: onOpenAppDetailsSettings,
       onToggleKeepAlive: onToggleKeepAlive,
       extracting: false,
       extractStatus: '',
@@ -40,7 +43,7 @@ Widget _buildTestShell({
       onBlockGroup: (_) {},
       onSaveSettings: onSaveSettings ?? (_) {},
       onRefreshPermission: () {},
-      onOpenPermissionSettings: () {},
+      onOpenPermissionSettings: onOpenPermissionSettings ?? () {},
       onRequestPostNotificationPermission: () {},
       onOpenAppNotificationSettings: () {},
       onOpenExactAlarmSettings: () {},
@@ -164,7 +167,16 @@ void main() {
       expect(ready.oemBrand, 'xiaomi');
       expect(ready.oemLabel, '小米 / 红米 (MIUI / HyperOS)');
       expect(ready.oemGuide, '请在安全中心开启自启动并关闭省电限制');
+      expect(ready.likelyRestrictedSideload, isFalse);
+      expect(ready.androidSdkInt, 0);
       expect(ready.isReady, isTrue);
+
+      final sideloaded = KeepAliveStatus.fromMap({
+        'likelyRestrictedSideload': true,
+        'androidSdkInt': 35,
+      });
+      expect(sideloaded.likelyRestrictedSideload, isTrue);
+      expect(sideloaded.androidSdkInt, 35);
 
       final notExempt = KeepAliveStatus.fromMap({
         'batteryOptimizedExempt': false,
@@ -511,6 +523,125 @@ void main() {
       expect(await AndroidQqBridge.isIgnoringBatteryOptimizations(), isTrue);
       expect(await AndroidQqBridge.setKeepAliveEnabled(true), isFalse);
       expect(await AndroidQqBridge.openOemAutoStartSettings(), isFalse);
+      expect(await AndroidQqBridge.openAppDetailsSettings(), isFalse);
+    });
+  });
+
+  group('Android 13+ Restricted Settings guided unlock UX', () {
+    testWidgets(
+        'shows guided unlock bottom sheet on Android 13+ sideload and triggers both settings intents',
+        (WidgetTester tester) async {
+      var notifSettingsOpened = 0;
+      var appDetailsOpened = 0;
+
+      await tester.pumpWidget(
+        _buildTestShell(
+          showKeepAliveOverride: true,
+          notificationPermissionGranted: false,
+          keepAliveStatus: const KeepAliveStatus(
+            batteryOptimizedExempt: true,
+            foregroundServiceRunning: true,
+            likelyRestrictedSideload: true,
+            androidSdkInt: 35,
+          ),
+          onOpenPermissionSettings: () => notifSettingsOpened++,
+          onOpenAppDetailsSettings: () => appDetailsOpened++,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('受限设置'), findsOneWidget);
+      await tester.tap(find.text('去开启'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('解除「受限设置」并开启通知使用权'), findsOneWidget);
+      expect(find.text('第 1 / 3 步：打开通知使用权'), findsOneWidget);
+      expect(find.text('第 2 步：直接打开「应用信息」'), findsOneWidget);
+
+      await tester.tap(find.text('第 1 / 3 步：打开通知使用权'));
+      await tester.pump();
+      expect(notifSettingsOpened, 1);
+
+      await tester.tap(find.text('第 2 步：直接打开「应用信息」'));
+      await tester.pump();
+      expect(appDetailsOpened, 1);
+
+      // Sheet stays open across both button taps so user can return and continue Step 2 -> Step 3
+      expect(find.text('解除「受限设置」并开启通知使用权'), findsOneWidget);
+    });
+
+    testWidgets(
+        'opens notification listener settings directly on Android < 13 without restricted sheet',
+        (WidgetTester tester) async {
+      var notifSettingsOpened = 0;
+
+      await tester.pumpWidget(
+        _buildTestShell(
+          showKeepAliveOverride: true,
+          notificationPermissionGranted: false,
+          keepAliveStatus: const KeepAliveStatus(
+            batteryOptimizedExempt: true,
+            foregroundServiceRunning: true,
+            likelyRestrictedSideload: false,
+            androidSdkInt: 31,
+          ),
+          onOpenPermissionSettings: () => notifSettingsOpened++,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('去开启'));
+      await tester.pumpAndSettle();
+
+      expect(notifSettingsOpened, 1);
+      expect(find.text('解除「受限设置」并开启通知使用权'), findsNothing);
+    });
+
+    testWidgets(
+        'Settings tab exposes Restricted Settings unlock & direct App Info buttons on Android',
+        (WidgetTester tester) async {
+      var appDetailsOpened = 0;
+
+      await tester.pumpWidget(
+        _buildTestShell(
+          showKeepAliveOverride: true,
+          notificationPermissionGranted: true,
+          keepAliveStatus: const KeepAliveStatus(
+            batteryOptimizedExempt: true,
+            foregroundServiceRunning: true,
+            androidSdkInt: 35,
+          ),
+          onOpenAppDetailsSettings: () => appDetailsOpened++,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('设置'));
+      await tester.pumpAndSettle();
+
+      final settingsScrollable = find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      );
+      await tester.scrollUntilVisible(
+        find.text('直接打开应用信息'),
+        300,
+        scrollable: settingsScrollable,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('遇到「受限设置」点此解锁'), findsOneWidget);
+      expect(find.text('直接打开应用信息'), findsOneWidget);
+
+      await tester.tap(find.text('直接打开应用信息'));
+      await tester.pump();
+      expect(appDetailsOpened, 1);
+
+      await tester.tap(find.text('遇到「受限设置」点此解锁'));
+      await tester.pumpAndSettle();
+      expect(find.text('解除「受限设置」并开启通知使用权'), findsOneWidget);
     });
   });
 }
