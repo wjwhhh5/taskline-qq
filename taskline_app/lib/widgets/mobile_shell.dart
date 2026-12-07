@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/task_models.dart';
 import '../services/android_qq_bridge.dart';
@@ -227,6 +228,10 @@ class _MobileShellState extends State<MobileShell> {
         extendBody: isGlass,
         extendBodyBehindAppBar: isGlass,
         appBar: AppBar(
+          systemOverlayStyle: (isDark
+                  ? SystemUiOverlayStyle.light
+                  : SystemUiOverlayStyle.dark)
+              .copyWith(statusBarColor: Colors.transparent),
           backgroundColor: isGlass
               ? Colors.transparent
               : (isDark ? const Color(0xFF12151C) : const Color(0xFFF6F7F9)),

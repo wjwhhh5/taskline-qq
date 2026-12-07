@@ -1,4 +1,4 @@
-const CACHE_NAME = "taskline-ios-pwa-v3";
+const CACHE_NAME = "taskline-ios-pwa-v4";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
