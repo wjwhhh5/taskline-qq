@@ -241,7 +241,7 @@ class _MobileShellState extends State<MobileShell> {
           flexibleSpace: isGlass
               ? ClipRect(
                   child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                     child: Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
@@ -249,20 +249,20 @@ class _MobileShellState extends State<MobileShell> {
                           end: Alignment.bottomCenter,
                           colors: isDark
                               ? [
-                                  Colors.black.withValues(alpha: 0.42),
-                                  Colors.black.withValues(alpha: 0.16),
+                                  Colors.black.withValues(alpha: 0.24),
+                                  Colors.white.withValues(alpha: 0.03),
                                 ]
                               : [
-                                  Colors.white.withValues(alpha: 0.72),
-                                  Colors.white.withValues(alpha: 0.44),
+                                  Colors.white.withValues(alpha: 0.34),
+                                  Colors.white.withValues(alpha: 0.10),
                                 ],
                         ),
                         border: Border(
                           bottom: BorderSide(
                             color: isDark
-                                ? Colors.white.withValues(alpha: 0.14)
-                                : Colors.white.withValues(alpha: 0.75),
-                            width: 0.8,
+                                ? Colors.white.withValues(alpha: 0.18)
+                                : Colors.white.withValues(alpha: 0.72),
+                            width: 0.9,
                           ),
                         ),
                       ),
@@ -270,7 +270,7 @@ class _MobileShellState extends State<MobileShell> {
                   ),
                 )
               : null,
-          titleSpacing: 16,
+          titleSpacing: 18,
           title: _showSearch && _tabIndex == 0
               ? TextField(
                   controller: _searchCtrl,
@@ -281,34 +281,15 @@ class _MobileShellState extends State<MobileShell> {
                   ),
                   onChanged: (v) => setState(() => _searchQuery = v),
                 )
-              : Row(
-                  children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF1677FF), Color(0xFF0EA5E9)],
-                        ),
-                        borderRadius: BorderRadius.circular(isGlass ? 9 : 7),
-                      ),
-                      child: const Icon(
-                        Icons.timeline_rounded,
-                        color: Colors.white,
-                        size: 17,
-                      ),
-                    ),
-                    const SizedBox(width: 9),
-                    Text(
-                      _tabIndex == 0
-                          ? '拾务 · 时间线'
-                          : (_tabIndex == 1 ? '通知捕获池' : '设置与联动'),
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
+              : Text(
+                  _tabIndex == 0
+                      ? '时间线'
+                      : (_tabIndex == 1 ? '捕获池' : '设置'),
+                  style: const TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
                 ),
           actions: [
             if (_tabIndex == 0 && widget.settings.isCloudPaired)
@@ -326,21 +307,6 @@ class _MobileShellState extends State<MobileShell> {
                       )
                     : const Icon(Icons.cloud_sync_outlined, size: 21),
               ),
-            IconButton(
-              tooltip: isGlass ? '切换为扁平化风格' : '切换为液态玻璃风格',
-              icon: Icon(
-                isGlass ? Icons.blur_on_rounded : Icons.grid_view_rounded,
-                size: 20,
-                color: isGlass ? theme.colorScheme.primary : null,
-              ),
-              onPressed: () {
-                final next =
-                    isGlass ? UiStyle.flat : UiStyle.liquidGlass;
-                widget.onSaveSettings(
-                  widget.settings.copyWith(uiStyle: next),
-                );
-              },
-            ),
             if (_tabIndex == 0)
               IconButton(
                 icon: Icon(
@@ -361,14 +327,14 @@ class _MobileShellState extends State<MobileShell> {
                 child: ActionChip(
                   backgroundColor: isGlass
                       ? (isDark
-                          ? Colors.white.withValues(alpha: 0.12)
-                          : Colors.white.withValues(alpha: 0.65))
+                          ? Colors.white.withValues(alpha: 0.07)
+                          : Colors.white.withValues(alpha: 0.26))
                       : null,
                   side: isGlass
                       ? BorderSide(
                           color: isDark
-                              ? Colors.white.withValues(alpha: 0.22)
-                              : Colors.white.withValues(alpha: 0.9),
+                              ? Colors.white.withValues(alpha: 0.28)
+                              : Colors.white.withValues(alpha: 0.88),
                         )
                       : null,
                   avatar: Container(
@@ -457,7 +423,7 @@ class _MobileShellState extends State<MobileShell> {
                       isDark: isDark,
                       borderRadius: 24,
                       accentTint: theme.colorScheme.primary,
-                      blurSigma: 22,
+                      blurSigma: 10,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(27),
                         onTap: () => _openPasteQqDialog(context),
@@ -653,14 +619,14 @@ class _MobileShellState extends State<MobileShell> {
                 child: ActionChip(
                   backgroundColor: isGlass
                       ? (isDark
-                          ? Colors.white.withValues(alpha: 0.12)
-                          : Colors.white.withValues(alpha: 0.65))
+                          ? Colors.white.withValues(alpha: 0.07)
+                          : Colors.white.withValues(alpha: 0.26))
                       : null,
                   side: isGlass
                       ? BorderSide(
                           color: isDark
-                              ? Colors.white.withValues(alpha: 0.22)
-                              : Colors.white.withValues(alpha: 0.9),
+                              ? Colors.white.withValues(alpha: 0.28)
+                              : Colors.white.withValues(alpha: 0.88),
                         )
                       : null,
                   avatar: const Icon(Icons.add_rounded, size: 15),
@@ -2312,29 +2278,69 @@ class _FilterPill extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isGlass = uiStyle == UiStyle.liquidGlass;
     final c = accent ?? Theme.of(context).colorScheme.primary;
+    if (isGlass) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 7),
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: selected
+                    ? [
+                        c.withValues(alpha: isDark ? 0.42 : 0.24),
+                        c.withValues(alpha: isDark ? 0.20 : 0.12),
+                      ]
+                    : (isDark
+                        ? [
+                            Colors.white.withValues(alpha: 0.10),
+                            Colors.white.withValues(alpha: 0.03),
+                          ]
+                        : [
+                            Colors.white.withValues(alpha: 0.42),
+                            Colors.white.withValues(alpha: 0.14),
+                          ]),
+              ),
+              border: Border.all(
+                color: selected
+                    ? (isDark
+                        ? c.withValues(alpha: 0.65)
+                        : Colors.white.withValues(alpha: 0.92))
+                    : (isDark
+                        ? Colors.white.withValues(alpha: 0.24)
+                        : Colors.white.withValues(alpha: 0.80)),
+                width: 1.1,
+              ),
+            ),
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? (isDark ? Colors.white : c)
+                      : (isDark
+                          ? Colors.white.withValues(alpha: 0.86)
+                          : const Color(0xFF1E293B)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: ChoiceChip(
         label: Text(label, style: const TextStyle(fontSize: 12)),
         selected: selected,
-        backgroundColor: isGlass
-            ? (isDark
-                ? Colors.white.withValues(alpha: 0.10)
-                : Colors.white.withValues(alpha: 0.58))
-            : null,
-        selectedColor: c.withValues(alpha: isGlass ? 0.24 : 0.16),
-        side: isGlass
-            ? BorderSide(
-                color: selected
-                    ? c.withValues(alpha: 0.55)
-                    : (isDark
-                        ? Colors.white.withValues(alpha: 0.22)
-                        : Colors.white.withValues(alpha: 0.88)),
-              )
-            : null,
-        shape: isGlass
-            ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))
-            : null,
+        selectedColor: c.withValues(alpha: 0.16),
         visualDensity: VisualDensity.compact,
         onSelected: (_) => onTap(),
       ),

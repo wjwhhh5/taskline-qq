@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/task_models.dart';
 
-/// Full-viewport backdrop supporting crisp Flat mode and FlClash-inspired Liquid Glass aurora mesh.
+/// Full-viewport backdrop supporting crisp Flat mode and luminous Liquid Glass aurora refraction canvas.
 class TaskLineBackdrop extends StatelessWidget {
   final UiStyle style;
   final bool isDark;
@@ -26,7 +26,7 @@ class TaskLineBackdrop extends StatelessWidget {
       );
     }
 
-    // FlClash-inspired luminous ambient mesh canvas so frosted glass refracts real color depth
+    // Vivid yet clean luminous light-refraction canvas so crystal-clear Liquid Glass pops unmistakably
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -37,46 +37,56 @@ class TaskLineBackdrop extends StatelessWidget {
               end: Alignment.bottomRight,
               colors: isDark
                   ? const [
-                      Color(0xFF070B16),
-                      Color(0xFF10172C),
-                      Color(0xFF0A1B27),
+                      Color(0xFF050A18),
+                      Color(0xFF0F1B3D),
+                      Color(0xFF062130),
                     ]
                   : const [
-                      Color(0xFFEAF2FF),
-                      Color(0xFFF4EFFF),
-                      Color(0xFFE6F8F5),
+                      Color(0xFFD7EBFF),
+                      Color(0xFFE7DCFF),
+                      Color(0xFFCFF6EE),
                     ],
             ),
           ),
         ),
         Positioned(
-          top: -90,
+          top: -70,
+          left: -60,
+          child: _AmbientOrb(
+            size: 320,
+            color: isDark
+                ? const Color(0xFF3B82F6).withValues(alpha: 0.44)
+                : const Color(0xFF38BDF8).withValues(alpha: 0.50),
+          ),
+        ),
+        Positioned(
+          top: 150,
+          right: -85,
+          child: _AmbientOrb(
+            size: 340,
+            color: isDark
+                ? const Color(0xFF8B5CF6).withValues(alpha: 0.40)
+                : const Color(0xFFA78BFA).withValues(alpha: 0.46),
+          ),
+        ),
+        Positioned(
+          top: 390,
           left: -70,
           child: _AmbientOrb(
-            size: 290,
+            size: 270,
             color: isDark
-                ? const Color(0xFF2563EB).withValues(alpha: 0.30)
-                : const Color(0xFF60A5FA).withValues(alpha: 0.34),
+                ? const Color(0xFF06B6D4).withValues(alpha: 0.30)
+                : const Color(0xFF60A5FA).withValues(alpha: 0.36),
           ),
         ),
         Positioned(
-          top: 170,
-          right: -100,
+          bottom: -80,
+          right: -20,
           child: _AmbientOrb(
-            size: 310,
+            size: 330,
             color: isDark
-                ? const Color(0xFF7C3AED).withValues(alpha: 0.26)
-                : const Color(0xFFA78BFA).withValues(alpha: 0.30),
-          ),
-        ),
-        Positioned(
-          bottom: -95,
-          left: 30,
-          child: _AmbientOrb(
-            size: 280,
-            color: isDark
-                ? const Color(0xFF0D9488).withValues(alpha: 0.24)
-                : const Color(0xFF2DD4BF).withValues(alpha: 0.28),
+                ? const Color(0xFF14B8A6).withValues(alpha: 0.38)
+                : const Color(0xFF2DD4BF).withValues(alpha: 0.46),
           ),
         ),
         child,
@@ -111,7 +121,95 @@ class _AmbientOrb extends StatelessWidget {
   }
 }
 
-/// Adaptive card/panel container that morphs cleanly between Swiss Flat and FlClash Liquid Glass.
+/// Paints a directional liquid-lens specular rim (bright top-left catchlight + sheer mid-edge + subtle caustic bottom-right glow)
+/// plus a delicate curved top meniscus sheen, giving crystal Liquid Glass optical depth instead of flat frosted fog.
+class _LiquidGlassRimPainter extends CustomPainter {
+  final double radius;
+  final bool isDark;
+  final Color? accentTint;
+
+  const _LiquidGlassRimPainter({
+    required this.radius,
+    required this.isDark,
+    this.accentTint,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.75),
+      Radius.circular(radius),
+    );
+
+    // 1. Soft curved top specular sheen (meniscus catchlight across top ~34%)
+    final sheenRect = Rect.fromLTWH(
+      rect.left + 1,
+      rect.top + 1,
+      rect.width - 2,
+      (rect.height * 0.38).clamp(14.0, 56.0),
+    );
+    final sheenPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: isDark
+            ? [
+                Colors.white.withValues(alpha: 0.16),
+                Colors.white.withValues(alpha: 0.0),
+              ]
+            : [
+                Colors.white.withValues(alpha: 0.52),
+                Colors.white.withValues(alpha: 0.0),
+              ],
+      ).createShader(sheenRect);
+
+    canvas.save();
+    canvas.clipRRect(rrect);
+    canvas.drawRect(sheenRect, sheenPaint);
+    canvas.restore();
+
+    // 2. Directional optical refraction rim stroke
+    final bottomGlow = accentTint != null
+        ? accentTint!.withValues(alpha: isDark ? 0.55 : 0.45)
+        : (isDark
+            ? const Color(0xFF7DD3FC).withValues(alpha: 0.34)
+            : const Color(0xFF38BDF8).withValues(alpha: 0.36));
+
+    final borderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.35
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        stops: const [0.0, 0.35, 0.68, 1.0],
+        colors: isDark
+            ? [
+                Colors.white.withValues(alpha: 0.54),
+                Colors.white.withValues(alpha: 0.10),
+                Colors.white.withValues(alpha: 0.07),
+                bottomGlow,
+              ]
+            : [
+                Colors.white.withValues(alpha: 0.98),
+                Colors.white.withValues(alpha: 0.34),
+                Colors.white.withValues(alpha: 0.24),
+                bottomGlow,
+              ],
+      ).createShader(rect);
+
+    canvas.drawRRect(rrect, borderPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidGlassRimPainter oldDelegate) {
+    return oldDelegate.radius != radius ||
+        oldDelegate.isDark != isDark ||
+        oldDelegate.accentTint != accentTint;
+  }
+}
+
+/// Adaptive card/panel container that morphs cleanly between Swiss Flat and Crystal Liquid Glass.
 class AdaptiveSurface extends StatelessWidget {
   final UiStyle style;
   final bool isDark;
@@ -131,14 +229,14 @@ class AdaptiveSurface extends StatelessWidget {
     this.padding,
     this.margin,
     this.accentTint,
-    this.blurSigma = 18,
+    this.blurSigma = 10,
   });
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(
-      style == UiStyle.liquidGlass ? borderRadius + 3 : borderRadius - 2,
-    );
+    final effectiveRadius =
+        style == UiStyle.liquidGlass ? borderRadius + 4 : borderRadius - 2;
+    final radius = BorderRadius.circular(effectiveRadius);
 
     if (style == UiStyle.flat) {
       return Container(
@@ -160,18 +258,33 @@ class AdaptiveSurface extends StatelessWidget {
       );
     }
 
-    // FlClash-inspired Liquid Glass: frosted blur + diagonal specular sheen + crisp white rim
+    // Crystal Liquid Glass: ultra-translucent water-lens fill + light optical blur + specular refraction rim
     final topGlass = isDark
-        ? Colors.white.withValues(alpha: 0.14)
-        : Colors.white.withValues(alpha: 0.74);
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.white.withValues(alpha: 0.36);
+    final midGlass = isDark
+        ? Colors.white.withValues(alpha: 0.025)
+        : Colors.white.withValues(alpha: 0.11);
     final bottomGlass = isDark
-        ? Colors.white.withValues(alpha: 0.05)
-        : Colors.white.withValues(alpha: 0.44);
-    final rimColor = accentTint != null
-        ? accentTint!.withValues(alpha: isDark ? 0.48 : 0.36)
-        : (isDark
-            ? Colors.white.withValues(alpha: 0.22)
-            : Colors.white.withValues(alpha: 0.88));
+        ? const Color(0xFF7DD3FC).withValues(alpha: 0.075)
+        : Colors.white.withValues(alpha: 0.25);
+
+    final fillColors = accentTint != null
+        ? [
+            Color.alphaBlend(
+              accentTint!.withValues(alpha: isDark ? 0.18 : 0.12),
+              topGlass,
+            ),
+            Color.alphaBlend(
+              accentTint!.withValues(alpha: isDark ? 0.06 : 0.04),
+              midGlass,
+            ),
+            Color.alphaBlend(
+              accentTint!.withValues(alpha: isDark ? 0.12 : 0.08),
+              bottomGlass,
+            ),
+          ]
+        : [topGlass, midGlass, bottomGlass];
 
     return Container(
       margin: margin,
@@ -179,8 +292,10 @@ class AdaptiveSurface extends StatelessWidget {
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
-            blurRadius: 22,
+            color: isDark
+                ? Colors.black.withValues(alpha: 0.30)
+                : const Color(0xFF1E3A8A).withValues(alpha: 0.07),
+            blurRadius: 20,
             offset: const Offset(0, 8),
             spreadRadius: -4,
           ),
@@ -190,29 +305,25 @@ class AdaptiveSurface extends StatelessWidget {
         borderRadius: radius,
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: accentTint != null
-                    ? [
-                        Color.alphaBlend(
-                          accentTint!.withValues(alpha: isDark ? 0.20 : 0.14),
-                          topGlass,
-                        ),
-                        Color.alphaBlend(
-                          accentTint!.withValues(alpha: isDark ? 0.08 : 0.05),
-                          bottomGlass,
-                        ),
-                      ]
-                    : [topGlass, bottomGlass],
-              ),
-              border: Border.all(color: rimColor, width: 1.15),
+          child: CustomPaint(
+            foregroundPainter: _LiquidGlassRimPainter(
+              radius: effectiveRadius,
+              isDark: isDark,
+              accentTint: accentTint,
             ),
-            child: child,
+            child: Container(
+              padding: padding,
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  stops: const [0.0, 0.48, 1.0],
+                  colors: fillColors,
+                ),
+              ),
+              child: child,
+            ),
           ),
         ),
       ),
@@ -220,7 +331,7 @@ class AdaptiveSurface extends StatelessWidget {
   }
 }
 
-/// FlClash-inspired floating frosted glass pill navigation dock.
+/// Crystal-clear FlClash / iOS 26 inspired floating Liquid Glass capsule navigation dock.
 class LiquidGlassDock extends StatelessWidget {
   final int selectedIndex;
   final int unreadInboxCount;
@@ -267,121 +378,145 @@ class LiquidGlassDock extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
         child: Container(
           height: 64,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(32),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.40 : 0.10),
+                color: isDark
+                    ? Colors.black.withValues(alpha: 0.42)
+                    : const Color(0xFF1E3A8A).withValues(alpha: 0.12),
                 blurRadius: 28,
                 offset: const Offset(0, 10),
-                spreadRadius: -4,
+                spreadRadius: -5,
               ),
             ],
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(32),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(32),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: isDark
-                        ? [
-                            Colors.white.withValues(alpha: 0.16),
-                            Colors.white.withValues(alpha: 0.07),
-                          ]
-                        : [
-                            Colors.white.withValues(alpha: 0.80),
-                            Colors.white.withValues(alpha: 0.56),
-                          ],
-                  ),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.24)
-                        : Colors.white.withValues(alpha: 0.92),
-                    width: 1.2,
-                  ),
+              filter: ImageFilter.blur(sigmaX: 11, sigmaY: 11),
+              child: CustomPaint(
+                foregroundPainter: _LiquidGlassRimPainter(
+                  radius: 32,
+                  isDark: isDark,
                 ),
-                child: Row(
-                  children: List.generate(items.length, (i) {
-                    final item = items[i];
-                    final active = selectedIndex == i;
-                    final fg = active
-                        ? primary
-                        : (isDark
-                            ? Colors.white.withValues(alpha: 0.72)
-                            : const Color(0xFF475569));
-                    return Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => onSelect(i),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(26),
-                            gradient: active
-                                ? LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: isDark
-                                        ? [
-                                            primary.withValues(alpha: 0.34),
-                                            primary.withValues(alpha: 0.16),
-                                          ]
-                                        : [
-                                            Colors.white.withValues(alpha: 0.92),
-                                            primary.withValues(alpha: 0.14),
-                                          ],
-                                  )
-                                : null,
-                            border: active
-                                ? Border.all(
-                                    color: isDark
-                                        ? primary.withValues(alpha: 0.45)
-                                        : Colors.white.withValues(alpha: 0.95),
-                                    width: 1,
-                                  )
-                                : null,
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Badge(
-                                isLabelVisible: item.badge > 0 || item.dot,
-                                label: item.badge > 0
-                                    ? Text('${item.badge}')
-                                    : null,
-                                child: Icon(
-                                  active ? item.activeIcon : item.icon,
-                                  size: 22,
-                                  color: fg,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                item.label,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: active
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: fg,
-                                ),
-                              ),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(32),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      stops: const [0.0, 0.5, 1.0],
+                      colors: isDark
+                          ? [
+                              Colors.white.withValues(alpha: 0.11),
+                              Colors.white.withValues(alpha: 0.025),
+                              const Color(0xFF7DD3FC).withValues(alpha: 0.08),
+                            ]
+                          : [
+                              Colors.white.withValues(alpha: 0.34),
+                              Colors.white.withValues(alpha: 0.10),
+                              Colors.white.withValues(alpha: 0.24),
                             ],
+                    ),
+                  ),
+                  child: Row(
+                    children: List.generate(items.length, (i) {
+                      final item = items[i];
+                      final active = selectedIndex == i;
+                      final fg = active
+                          ? primary
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.78)
+                              : const Color(0xFF334155));
+                      return Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onSelect(i),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(26),
+                              gradient: active
+                                  ? LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: isDark
+                                          ? [
+                                              Colors.white
+                                                  .withValues(alpha: 0.22),
+                                              primary.withValues(alpha: 0.22),
+                                              const Color(0xFF38BDF8)
+                                                  .withValues(alpha: 0.14),
+                                            ]
+                                          : [
+                                              Colors.white
+                                                  .withValues(alpha: 0.68),
+                                              Colors.white
+                                                  .withValues(alpha: 0.26),
+                                              primary.withValues(alpha: 0.16),
+                                            ],
+                                    )
+                                  : null,
+                              border: active
+                                  ? Border.all(
+                                      color: isDark
+                                          ? Colors.white
+                                              .withValues(alpha: 0.36)
+                                          : Colors.white
+                                              .withValues(alpha: 0.92),
+                                      width: 1.1,
+                                    )
+                                  : null,
+                              boxShadow: active
+                                  ? [
+                                      BoxShadow(
+                                        color: primary.withValues(
+                                            alpha: isDark ? 0.22 : 0.12),
+                                        blurRadius: 12,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Badge(
+                                  isLabelVisible: item.badge > 0 || item.dot,
+                                  label: item.badge > 0
+                                      ? Text('${item.badge}')
+                                      : null,
+                                  child: Icon(
+                                    active ? item.activeIcon : item.icon,
+                                    size: 22,
+                                    color: fg,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  item.label,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: active
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: fg,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  }),
+                      );
+                    }),
+                  ),
                 ),
               ),
             ),
@@ -392,7 +527,7 @@ class LiquidGlassDock extends StatelessWidget {
   }
 }
 
-/// Visual side-by-side picker card letting users choose Flat vs FlClash Liquid Glass at a glance.
+/// Visual side-by-side picker card letting users choose Flat vs Crystal Liquid Glass at a glance.
 class UiStylePicker extends StatelessWidget {
   final UiStyle current;
   final bool isDark;
@@ -425,7 +560,7 @@ class UiStylePicker extends StatelessWidget {
         Expanded(
           child: _StyleOptionTile(
             title: '液态玻璃',
-            subtitle: 'FlClash 风格 · 通透光感',
+            subtitle: '高通透水光 · 折射高光边',
             selected: current == UiStyle.liquidGlass,
             primary: primary,
             isDark: isDark,
@@ -454,7 +589,8 @@ class UiStylePicker extends StatelessWidget {
               color: isDark ? const Color(0xFF1F2430) : Colors.white,
               borderRadius: BorderRadius.circular(5),
               border: Border.all(
-                color: isDark ? const Color(0xFF333B4D) : const Color(0xFFDCE2EB),
+                color:
+                    isDark ? const Color(0xFF333B4D) : const Color(0xFFDCE2EB),
               ),
             ),
           ),
@@ -500,8 +636,8 @@ class UiStylePicker extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? const [Color(0xFF172554), Color(0xFF3B0764), Color(0xFF115E59)]
-              : const [Color(0xFFBAE6FD), Color(0xFFDDD6FE), Color(0xFF99F6E4)],
+              ? const [Color(0xFF1E3A8A), Color(0xFF581C87), Color(0xFF0F766E)]
+              : const [Color(0xFF7DD3FC), Color(0xFFC4B5FD), Color(0xFF5EEAD4)],
         ),
       ),
       child: Column(
@@ -510,10 +646,18 @@ class UiStylePicker extends StatelessWidget {
           Container(
             height: 18,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: isDark ? 0.16 : 0.65),
-              borderRadius: BorderRadius.circular(8),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: isDark ? 0.22 : 0.42),
+                  Colors.white.withValues(alpha: isDark ? 0.04 : 0.14),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(9),
               border: Border.all(
-                color: Colors.white.withValues(alpha: isDark ? 0.35 : 0.90),
+                color: Colors.white.withValues(alpha: isDark ? 0.45 : 0.92),
+                width: 1.1,
               ),
             ),
           ),
@@ -521,10 +665,18 @@ class UiStylePicker extends StatelessWidget {
             height: 13,
             margin: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.78),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: isDark ? 0.24 : 0.48),
+                  Colors.white.withValues(alpha: isDark ? 0.06 : 0.18),
+                ],
+              ),
               borderRadius: BorderRadius.circular(99),
               border: Border.all(
-                color: Colors.white.withValues(alpha: isDark ? 0.4 : 0.95),
+                color: Colors.white.withValues(alpha: isDark ? 0.48 : 0.96),
+                width: 1.1,
               ),
             ),
           ),
@@ -567,13 +719,13 @@ class _StyleOptionTile extends StatelessWidget {
               ? primary.withValues(alpha: isDark ? 0.18 : 0.08)
               : (isDark
                   ? Colors.white.withValues(alpha: 0.04)
-                  : Colors.black.withValues(alpha: 0.025)),
+                  : Colors.white.withValues(alpha: 0.20)),
           border: Border.all(
             color: selected
                 ? primary
                 : (isDark
-                    ? Colors.white.withValues(alpha: 0.12)
-                    : const Color(0xFFE2E8F0)),
+                    ? Colors.white.withValues(alpha: 0.16)
+                    : Colors.white.withValues(alpha: 0.65)),
             width: selected ? 1.8 : 1,
           ),
         ),
