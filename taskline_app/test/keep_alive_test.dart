@@ -4,6 +4,7 @@ import 'package:taskline_app/models/task_models.dart';
 import 'package:taskline_app/services/android_qq_bridge.dart';
 import 'package:taskline_app/utils/date_helpers.dart';
 import 'package:taskline_app/widgets/mobile_shell.dart';
+import 'package:taskline_app/widgets/expressive_theme.dart';
 
 Widget _buildTestShell({
   AppSettings settings = const AppSettings(),
@@ -19,6 +20,7 @@ Widget _buildTestShell({
   ValueChanged<AppSettings>? onSaveSettings,
 }) {
   return MaterialApp(
+    theme: expressiveMobileTheme(Brightness.light),
     home: MobileShell(
       tasks: const [],
       inbox: const [],

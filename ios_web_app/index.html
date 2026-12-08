@@ -2,17 +2,17 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="拾务" />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#D7EBFF" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050A18" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#EEEFF3" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15171D" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <title>拾务 TaskLine · iOS 待办时间线</title>
-  <link rel="stylesheet" href="./styles.css?v=8" />
+  <link rel="stylesheet" href="./styles.css?v=9" />
 </head>
 <body>
   <header class="app-header">
@@ -24,13 +24,13 @@
         </div>
       </div>
       <div class="header-actions">
-        <button class="icon-btn" id="settingsBtn" aria-label="设置" title="界面风格与同步设置">⚙️</button>
+        <button class="icon-btn" id="settingsBtn" aria-label="设置" title="界面风格与同步设置">⚙︎</button>
         <button class="primary-btn" id="syncBtn">同步</button>
       </div>
     </div>
 
     <div class="search-row">
-      <input type="search" id="searchInput" placeholder="搜索待办、群名、课程或发送人..." autocomplete="off" />
+      <input type="search" id="searchInput" aria-label="搜索待办" placeholder="搜索待办、群名、课程或发送人..." autocomplete="off" />
     </div>
 
     <div class="filter-bar" id="filterBar">
@@ -94,12 +94,12 @@
         <button type="button" class="style-opt" data-style="flat">
           <div class="style-mini mini-flat"><span></span><span></span></div>
           <strong>扁平化</strong>
-          <small>极简纯色 · 利落清晰</small>
+          <small>纯色界面 · 清晰利落</small>
         </button>
         <button type="button" class="style-opt" data-style="liquid-glass">
           <div class="style-mini mini-glass"><span></span><span></span></div>
           <strong>液态玻璃</strong>
-          <small>高通透水光 · 折射高光边</small>
+          <small>柔和半透 · 磨砂导航</small>
         </button>
       </div>
       <div class="info-banner" id="modeBadge">当前模式检测中...</div>

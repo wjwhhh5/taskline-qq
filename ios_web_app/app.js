@@ -105,7 +105,9 @@
       toggleBtn.title = uiStyle === "liquid-glass" ? "当前：液态玻璃（点击切换扁平化）" : "当前：扁平化（点击切换液态玻璃）";
     }
     document.querySelectorAll(".style-opt").forEach((el) => {
-      el.classList.toggle("active", el.dataset.style === uiStyle);
+      const selected = el.dataset.style === uiStyle;
+      el.classList.toggle("active", selected);
+      el.setAttribute("aria-pressed", String(selected));
     });
     if (notify) {
       showToast(uiStyle === "liquid-glass" ? "已切换为液态玻璃风格" : "已切换为扁平化风格");

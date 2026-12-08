@@ -12,6 +12,7 @@ import 'services/storage_service.dart';
 import 'services/sync_service.dart';
 import 'utils/date_helpers.dart';
 import 'widgets/mobile_shell.dart';
+import 'widgets/expressive_theme.dart';
 import 'widgets/new_task_dialog.dart';
 import 'widgets/settings_dialog.dart';
 import 'widgets/surface_style.dart';
@@ -895,6 +896,8 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final dark = _settings.darkMode;
+    final isGlass = _settings.uiStyle == UiStyle.liquidGlass;
+    final expressive = Platform.isAndroid && !isGlass;
     final lightScheme = ColorScheme.fromSeed(
       seedColor: const Color(0xFF1677FF),
       brightness: Brightness.light,
@@ -909,17 +912,23 @@ class _TaskLineAppState extends State<TaskLineApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: _messengerKey,
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
-      theme: ThemeData(
+      theme: expressive ? expressiveMobileTheme(Brightness.light) : ThemeData(
         useMaterial3: true,
         colorScheme: lightScheme,
-        scaffoldBackgroundColor: const Color(0xFFF6F7F9),
+        scaffoldBackgroundColor: lightScheme.surface,
+        bottomSheetTheme: isGlass ? const GlassColors(false).sheetTheme : null,
         fontFamily: Platform.isMacOS ? '.AppleSystemUIFont' : null,
       ),
-      darkTheme: ThemeData(
+      darkTheme: expressive ? expressiveMobileTheme(Brightness.dark) : ThemeData(
         useMaterial3: true,
         colorScheme: darkScheme,
-        scaffoldBackgroundColor: const Color(0xFF14171F),
+        scaffoldBackgroundColor: darkScheme.surface,
+        bottomSheetTheme: isGlass ? const GlassColors(true).sheetTheme : null,
         fontFamily: Platform.isMacOS ? '.AppleSystemUIFont' : null,
+      ),
+      builder: (context, navigator) => GlassSettingsScope(
+        settings: _settings.glassSettings,
+        child: TaskLineGlassHost(enabled: isGlass, child: navigator!),
       ),
       home: Builder(
         builder: (innerContext) {

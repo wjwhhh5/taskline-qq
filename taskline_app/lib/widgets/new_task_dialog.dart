@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../models/task_models.dart';
 import '../utils/date_helpers.dart';
+import 'surface_style.dart';
 
 class NewTaskDialog extends StatefulWidget {
   final ValueChanged<TodoTask> onCreate;
 
-  const NewTaskDialog({super.key, required this.onCreate});
+  final bool glass;
+
+  const NewTaskDialog({super.key, required this.onCreate, this.glass = false});
 
   @override
   State<NewTaskDialog> createState() => _NewTaskDialogState();
@@ -67,9 +70,8 @@ class _NewTaskDialogState extends State<NewTaskDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: SizedBox(
+    final radius = BorderRadius.circular(20);
+    final form = SizedBox(
         width: 460,
         child: Padding(
           padding: const EdgeInsets.all(22),
@@ -109,7 +111,9 @@ class _NewTaskDialogState extends State<NewTaskDialog> {
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton.icon(
                     onPressed: _pickDate,
@@ -120,7 +124,6 @@ class _NewTaskDialogState extends State<NewTaskDialog> {
                           : '无固定截止日期',
                     ),
                   ),
-                  const SizedBox(width: 8),
                   if (_dueDate != null)
                     TextButton(
                       onPressed: () => setState(() => _dueDate = null),
@@ -129,7 +132,12 @@ class _NewTaskDialogState extends State<NewTaskDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-              SegmentedButton<TaskPriority>(
+              if (widget.glass)
+                GlassChoiceBar<TaskPriority>(
+                  options: [for (final p in TaskPriority.values) (p, p.label)],
+                  selected: _priority, onChanged: (p) => setState(() => _priority = p),
+                )
+              else SegmentedButton<TaskPriority>(
                 segments: TaskPriority.values
                     .map((p) => ButtonSegment(
                           value: p,
@@ -140,7 +148,12 @@ class _NewTaskDialogState extends State<NewTaskDialog> {
                 onSelectionChanged: (s) => setState(() => _priority = s.first),
               ),
               const SizedBox(height: 12),
-              Wrap(
+              if (widget.glass)
+                GlassChoiceBar<TaskCategory>(
+                  options: [for (final c in TaskCategory.values) (c, c.label)],
+                  selected: _category, onChanged: (c) => setState(() => _category = c),
+                )
+              else Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: TaskCategory.values
@@ -153,24 +166,35 @@ class _NewTaskDialogState extends State<NewTaskDialog> {
                     .toList(),
               ),
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
                 children: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     child: const Text('取消'),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _submit,
-                    child: const Text('添加到时间线'),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _titleCtrl,
+                    builder: (_, value, _) => FilledButton(
+                      onPressed: value.text.trim().isEmpty ? null : _submit,
+                      child: const Text('添加到时间线'),
+                    ),
                   ),
                 ],
               ),
             ],
           ),
         ),
-      ),
+    );
+    final scrollable = SingleChildScrollView(child: form);
+    return Dialog(
+      backgroundColor: widget.glass ? Colors.transparent : null,
+      elevation: widget.glass ? 0 : null,
+      shape: widget.glass ? RoundedRectangleBorder(borderRadius: radius) : null,
+      child: widget.glass
+          ? TaskLineGlassPane(radius: radius, modal: true, child: scrollable)
+          : scrollable,
     );
   }
 }

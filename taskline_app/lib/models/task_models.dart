@@ -1,3 +1,4 @@
+import 'glass_settings.dart';
 import 'package:flutter/material.dart';
 
 import '../services/android_qq_bridge.dart';
@@ -361,6 +362,7 @@ class AppSettings {
   final List<String> blockedGroupKeywords;
   final bool darkMode;
   final UiStyle uiStyle;
+  final GlassSettings glassSettings;
   final bool autoExtractOnQqNotification;
   final bool notifyOnNewTask;
   final bool deadlineReminderEnabled;
@@ -385,6 +387,7 @@ class AppSettings {
     this.blockedGroupKeywords = defaultBlockedKeywords,
     this.darkMode = false,
     this.uiStyle = UiStyle.flat,
+    this.glassSettings = const GlassSettings(),
     this.autoExtractOnQqNotification = true,
     this.notifyOnNewTask = true,
     this.deadlineReminderEnabled = true,
@@ -445,6 +448,7 @@ class AppSettings {
     List<String>? blockedGroupKeywords,
     bool? darkMode,
     UiStyle? uiStyle,
+    GlassSettings? glassSettings,
     bool? autoExtractOnQqNotification,
     bool? notifyOnNewTask,
     bool? deadlineReminderEnabled,
@@ -469,6 +473,7 @@ class AppSettings {
       blockedGroupKeywords: blockedGroupKeywords ?? this.blockedGroupKeywords,
       darkMode: darkMode ?? this.darkMode,
       uiStyle: uiStyle ?? this.uiStyle,
+      glassSettings: glassSettings ?? this.glassSettings,
       autoExtractOnQqNotification:
           autoExtractOnQqNotification ?? this.autoExtractOnQqNotification,
       notifyOnNewTask: notifyOnNewTask ?? this.notifyOnNewTask,
@@ -498,6 +503,7 @@ class AppSettings {
         'blockedGroupKeywords': blockedGroupKeywords,
         'darkMode': darkMode,
         'uiStyle': uiStyle.name,
+        'glassSettings': glassSettings.toJson(),
         'autoExtractOnQqNotification': autoExtractOnQqNotification,
         'notifyOnNewTask': notifyOnNewTask,
         'deadlineReminderEnabled': deadlineReminderEnabled,
@@ -540,6 +546,7 @@ class AppSettings {
       blockedGroupKeywords: blocked,
       darkMode: _parseBool(json['darkMode'], defaultValue: false),
       uiStyle: UiStyleX.fromName(json['uiStyle'] as String?),
+      glassSettings: GlassSettings.fromJson(json['glassSettings']),
       autoExtractOnQqNotification:
           _parseBool(json['autoExtractOnQqNotification'], defaultValue: true),
       notifyOnNewTask: _parseBool(json['notifyOnNewTask'], defaultValue: true),
